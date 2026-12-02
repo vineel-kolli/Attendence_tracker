@@ -15,7 +15,7 @@ import {
 } from 'lucide-react';
 import { Button } from './Button';
 import { DayId, SubjectV2, ClassEntry } from '@/types';
-import { validateSubjectName, isValidSubjectName } from '@/utils/timetableParser';
+import { validateSubjectName, isValidSubjectName } from '@/utils/subjectValidation';
 
 /**
  * Editable data structure used during preview/editing
@@ -40,7 +40,6 @@ interface TimetableEditablePreviewProps {
   existingSubjects: SubjectV2[];
   onConfirm: (finalData: FinalTimetableData) => void;
   onCancel: () => void;
-  parseConfidence: number;
 }
 
 // Day ordering for display
@@ -62,7 +61,6 @@ export const TimetableEditablePreview: React.FC<TimetableEditablePreviewProps> =
   existingSubjects,
   onConfirm,
   onCancel,
-  parseConfidence,
 }) => {
   // Editable state - deep clone of initial data
   const [editableData, setEditableData] = useState<EditableTimetableData>(() => ({
@@ -282,7 +280,7 @@ export const TimetableEditablePreview: React.FC<TimetableEditablePreviewProps> =
               Review & Edit Timetable
             </h2>
             <p className="text-xs text-text-muted mt-1">
-              Parse confidence: {parseConfidence.toFixed(0)}% | Click cells to edit
+              Review detected subjects and correct any mistakes before saving.
             </p>
           </div>
           <button onClick={onCancel} className="p-2 hover:bg-bg-muted rounded-lg">
