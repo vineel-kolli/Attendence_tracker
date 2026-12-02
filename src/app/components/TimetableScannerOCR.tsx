@@ -22,8 +22,12 @@ import {
   FinalTimetableData,
 } from './TimetableEditablePreview';
 import { validateImageFile } from '@/utils/imageValidation';
+import {
+  getImageData,
+  reconstructTimetable,
+} from '@/utils/timetableReconstruction';
+
 import { recognizeTimetableImage } from '@/utils/paddleOcrService';
-import { reconstructTimetable } from '@/utils/timetableReconstruction';
 
 export interface ScannedTimetableResult {
   days: Record<DayId, { totalPeriods: number }>;
@@ -127,9 +131,13 @@ export const TimetableScannerOCR: React.FC<TimetableScannerOCRProps> = ({
         recognizedItems: ocrResult.items,
       });
 
-      setStatusText('Reconstructing timetable rows and periods...');
+      setStatusText('Preparing image data for reconstruction...');
 
-      const editableData = reconstructTimetable(ocrResult);
+const imageData = await getImageData(selectedFile);
+
+setStatusText('Reconstructing timetable rows and periods...');
+
+const editableData = reconstructTimetable(ocrResult, imageData);
 
       console.log('[PaddleOCR] Reconstructed editable timetable:', editableData);
 
