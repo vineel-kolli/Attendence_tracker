@@ -46,7 +46,7 @@ export const TimetableScreen: React.FC = () => {
   const [entryErrors, setEntryErrors] = useState<Record<string, string>>({});
   const [dayError, setDayError] = useState('');
 
-  // OCR Scanner state (Tesseract.js - local, no API required)
+  // OCR Scanner state
   const [showOCRScanner, setShowOCRScanner] = useState(false);
   const [showOverwriteConfirm, setShowOverwriteConfirm] = useState(false);
   const [pendingOCRData, setPendingOCRData] = useState<ScannedTimetableResult | null>(null);
@@ -64,7 +64,6 @@ export const TimetableScreen: React.FC = () => {
     setSubjects(loadedSubjects);
     setSettings(loadedSettings);
     
-    // Revalidate entries against current settings after settings load
     const dayId = DAY_TO_ID[selectedDay];
     const entries = timetable[dayId] || [];
     const currentTotal = loadedSettings.days[dayId]?.totalPeriods ?? 0;
@@ -87,10 +86,9 @@ export const TimetableScreen: React.FC = () => {
           const s2 = candidate.startPeriod;
           const e2 = end;
           if (s2 <= e1 && e2 >= s1) {
-            return `This class overlaps with another class scheduled for Period ${s1}–${e1}. Change the start period or duration.`;
+            return `This class overlaps with another class scheduled for Period ${s1}–${e1}.`;
           }
         }
-
         return '';
       };
       
@@ -101,7 +99,7 @@ export const TimetableScreen: React.FC = () => {
       });
       if (Object.keys(errors).length > 0) {
         setEntryErrors(errors);
-        setDayError('Day configuration changed. Some classes no longer fit; fix or delete them before saving.');
+        setDayError('Day configuration changed. Fix or delete invalid classes before saving.');
       }
     }
   }, [selectedDay, timetable]);
@@ -140,10 +138,9 @@ export const TimetableScreen: React.FC = () => {
       const s2 = candidate.startPeriod;
       const e2 = end;
       if (s2 <= e1 && e2 >= s1) {
-        return `This class overlaps with another class scheduled for Period ${s1}–${e1}. Change the start period or duration.`;
+        return `This class overlaps with another class scheduled for Period ${s1}–${e1}.`;
       }
     }
-
     return '';
   };
 
@@ -196,7 +193,6 @@ export const TimetableScreen: React.FC = () => {
   const updateEntry = (id: string, patch: Partial<ClassEntry>) => {
     setEditingEntries(prev => {
       const updated = prev.map(e => (e.id === id ? { ...e, ...patch } : e));
-      // live validate the edited row
       const edited = updated.find(e => e.id === id);
       if (edited) {
         const msg = validateEntry(edited, updated);
@@ -207,7 +203,6 @@ export const TimetableScreen: React.FC = () => {
           return next;
         });
       }
-      // clear day message if user edits
       setDayError('');
       return updated;
     });
@@ -239,29 +234,21 @@ export const TimetableScreen: React.FC = () => {
     setDayError('');
   };
 
-  // OCR Scanner handlers (Tesseract.js - local processing)
   const handleOCRScanComplete = async (data: ScannedTimetableResult) => {
     setShowOCRScanner(false);
-
-    // Check for existing timetable
     const uid = localStorage.getItem('uid');
     if (uid) {
       const hasExisting = await hasExistingTimetable(uid);
       if (hasExisting) {
-        // Show confirmation dialog
         setPendingOCRData(data);
         setShowOverwriteConfirm(true);
         return;
       }
     }
-
-    // No existing timetable, save directly
     await applyOCRScannedData(data);
   };
 
-  // Apply OCR scanned data (shared between direct save and overwrite confirm)
   const applyOCRScannedData = async (data: ScannedTimetableResult) => {
-    // Update settings with new period counts
     const newSettings: AppSettingsV2 = {
       ...settings,
       days: {
@@ -276,21 +263,14 @@ export const TimetableScreen: React.FC = () => {
     };
     storage.setSettingsV2(newSettings);
     setSettings(newSettings);
-
-    // Update subjects
     storage.setSubjectsV2(data.subjects);
     setSubjects(data.subjects);
+    storage.setTimetableV2(data.timetable);
+    setTimetable(data.timetable);
 
-    // Update timetable
-    const newTimetable: TimetableV2 = data.timetable;
-    storage.setTimetableV2(newTimetable);
-    setTimetable(newTimetable);
-
-    // Update current view
     const dayId = DAY_TO_ID[selectedDay];
-    setEditingEntries(newTimetable[dayId] || []);
+    setEditingEntries(data.timetable[dayId] || []);
 
-    // Save to Firestore
     const uid = localStorage.getItem('uid');
     if (uid) {
       const result = await saveScannedTimetable(uid, data);
@@ -308,312 +288,280 @@ export const TimetableScreen: React.FC = () => {
     setDayError('');
   };
 
-  // Handle overwrite confirmation
-  const handleConfirmOverwrite = async () => {
-    if (pendingOCRData) {
-      await applyOCRScannedData(pendingOCRData);
-    }
-    setShowOverwriteConfirm(false);
-    setPendingOCRData(null);
-  };
-
-  const handleCancelOverwrite = () => {
-    setShowOverwriteConfirm(false);
-    setPendingOCRData(null);
-  };
   const currentEntries = isEditing ? editingEntries : (timetable[selectedDayId] || []);
   const currentOccupiedCount = useMemo(() => computeOccupiedSlots(currentEntries).size, [currentEntries]);
   const setupComplete = isSetupComplete(settings, subjects);
 
   return (
-    <div className="min-h-screen bg-bg-secondary pb-20">
+    <div className="min-h-screen bg-bg-secondary pb-25">
       <AppBar title="Timetable" />
       
       <div className="max-w-md mx-auto p-4 space-y-6">
-        {/* Scan Timetable Button */}
-        <button
-          onClick={() => setShowOCRScanner(true)}
-          className="w-full flex items-center justify-center gap-2 p-3 bg-accent/10 border border-accent/30 rounded-xl hover:bg-accent/20 transition-colors"
-        >
-          <ImageIcon className="w-5 h-5 text-accent" />
-          <span className="font-medium text-accent">Scan Timetable from Photo</span>
-        </button>
+        {/* Scan Timetable Button (Visible when setup is complete) */}
+        {setupComplete && (
+          <button
+            onClick={() => setShowOCRScanner(true)}
+            className="w-full flex items-center justify-center gap-2 p-3 bg-accent/10 border border-accent/30 rounded-xl hover:bg-accent/20 transition-colors"
+          >
+            <ImageIcon className="w-5 h-5 text-accent" />
+            <span className="font-medium text-accent">Scan Timetable from Photo</span>
+          </button>
+        )}
 
-        {/* Day Selector */}
-        <div>
-          <h3 className="text-sm font-medium text-text-secondary mb-3">
-            Select Day
-          </h3>
-          <div className="flex overflow-x-auto gap-2 pb-2">
-            {DAYS.map(day => (
-              <button
-                key={day}
-                onClick={() => {
-                  setSelectedDay(day);
-                  setIsEditing(false);
-                }}
-                className={`px-4 py-2 rounded-lg text-sm font-medium whitespace-nowrap transition-colors ${
-                  selectedDay === day
-                    ? 'bg-text-primary text-bg-primary'
-                    : 'bg-bg-muted text-text-primary hover:bg-border'
-                }`}
-              >
-                {day.substring(0, 3)}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {/* Configuration required */}
+        {/* Configuration required / First-time unconfigured state */}
         {!setupComplete ? (
-          <EmptyState
-            icon={Calendar}
-            title="Setup Required"
-            description="Configure periods per day and add at least one subject in Settings before using the timetable."
-            actionLabel="Go to Settings"
-            onAction={() => navigate('/settings')}
-          />
-        ) : totalPeriodsOfDay === 0 ? (
-          <EmptyState
-            icon={Calendar}
-            title="Holiday / No Periods"
-            description={`No periods configured for ${DAY_LABEL[selectedDayId]}. Update Settings to add periods for this day.`}
-            actionLabel="Go to Settings"
-            onAction={() => navigate('/settings')}
-          />
-        ) : currentEntries.length === 0 && !isEditing ? (
-          <EmptyState
-            icon={Calendar}
-            title="No Classes Added"
-            description={`Add classes for ${selectedDay} to start tracking attendance`}
-            actionLabel="Add Class"
-            onAction={handleAddClass}
-          />
-        ) : (
-          <>
-            <div className="space-y-3">
-              <div className="flex items-center justify-between">
-                <h3 className="text-sm font-medium text-text-secondary">
-                  Classes ({currentEntries.length}) • Occupied: {currentOccupiedCount}/{totalPeriodsOfDay}
-                </h3>
-                {!isEditing && (
-                  <button
-                    onClick={() => setIsEditing(true)}
-                    className="text-sm text-text-primary hover:text-text-secondary"
-                  >
-                    Edit
-                  </button>
-                )}
+          <div className="space-y-6 py-4">
+            <div className="bg-bg-primary rounded-2xl p-6 border border-border text-center shadow-sm space-y-4">
+              <div className="w-16 h-16 bg-accent/10 rounded-full flex items-center justify-center mx-auto text-accent">
+                <Calendar className="w-8 h-8" />
+              </div>
+              <div className="space-y-1">
+                <h2 className="text-lg font-semibold text-text-primary">Your Timetable is Blank</h2>
+                <p className="text-sm text-text-muted">
+                  Get started instantly by scanning your paper timetable, or set it up by hand.
+                </p>
               </div>
               
-              {isDayFull && (
-                <p className="text-sm text-text-muted bg-bg-muted px-3 py-2 rounded-[8px] border border-border">
-                  All periods for this day are filled
-                </p>
-              )}
-              
-              {dayError && (
-                <p className="text-sm text-danger bg-danger/5 px-3 py-2 rounded-[8px] border border-danger">
-                  {dayError}
-                </p>
-              )}
-
-              {currentEntries.map((entry) => {
-                const subject = subjectMap.get(entry.subjectId);
-                const end = entry.startPeriod + entry.duration - 1;
-                const getStartOptions = (duration: number) => {
-                  if (duration <= 0) return [];
-                  const maxStart = Math.max(1, totalPeriodsOfDay - duration + 1);
-                  return Array.from({ length: maxStart }, (_, i) => i + 1);
-                };
-                const startOptions = getStartOptions(entry.duration);
-
-                return (
-                <div
-                  key={entry.id}
-                  className="bg-bg-primary p-4 rounded-[10px] border border-border"
+              <div className="flex flex-col gap-2.5 pt-2">
+                <Button
+                  onClick={() => setShowOCRScanner(true)}
+                  className="w-full flex items-center justify-center gap-2 py-3"
                 >
-                  <div className="flex items-center justify-between mb-2">
-                    <p className="text-sm font-medium text-text-muted">
-                      Periods {entry.startPeriod}–{end} ({entry.duration})
-                    </p>
-                    {isEditing && (
-                      <button
-                        onClick={() => handleRemoveEntry(entry.id)}
-                        className="p-1 hover:bg-bg-muted rounded"
-                      >
-                        <Trash2 className="w-4 h-4 text-danger" />
-                      </button>
-                    )}
-                  </div>
-                  {isEditing ? (
-                    <div className="space-y-3">
-                      <div>
-                        <label className="block mb-2 text-sm font-medium text-text-primary">
-                          Subject
-                        </label>
-                        <select
-                          value={entry.subjectId}
-                          onChange={(e) => updateEntry(entry.id, { subjectId: e.target.value })}
-                          className="w-full px-4 py-3 rounded-[10px] border border-border bg-bg-primary text-text-primary focus:outline-none focus:ring-2 focus:ring-text-primary/20"
-                        >
-                          <option value="">Select a subject</option>
-                          {subjects.map((s) => (
-                            <option key={s.id} value={s.id}>
-                              {s.name} ({s.type})
-                            </option>
-                          ))}
-                        </select>
-                      </div>
+                  <ImageIcon className="w-4 h-4" /> Scan Timetable Photo
+                </Button>
+                <Button
+                  variant="secondary"
+                  onClick={() => navigate('/settings')}
+                  className="w-full"
+                >
+                  Set Up Manually
+                </Button>
+              </div>
+            </div>
+          </div>
+        ) : (
+          <>
+            {/* Day Selector */}
+            <div>
+              <h3 className="text-sm font-medium text-text-secondary mb-3">
+                Select Day
+              </h3>
+              <div className="flex overflow-x-auto gap-2 pb-2 scrollbar-none">
+                {DAYS.map(day => (
+                  <button
+                    key={day}
+                    onClick={() => {
+                      setSelectedDay(day);
+                      setIsEditing(false);
+                    }}
+                    className={`px-4 py-2 rounded-xl text-sm font-medium whitespace-nowrap transition-all ${
+                      selectedDay === day
+                        ? 'bg-text-primary text-bg-primary shadow-sm'
+                        : 'bg-bg-muted text-text-secondary hover:bg-border'
+                    }`}
+                  >
+                    {day.substring(0, 3)}
+                  </button>
+                ))}
+              </div>
+            </div>
 
-                      <Input
-                        type="text"
-                        inputMode="numeric"
-                        label="Duration (periods)"
-                        value={entry.duration > 0 ? entry.duration.toString() : ''}
-                        placeholder="1"
-                        onChange={(e) => {
-                          const str = e.target.value;
-                          if (!str.trim()) {
-                            updateEntry(entry.id, { duration: 0 });
-                            return;
-                          }
-                          const num = Number(str);
-                          if (!isNaN(num) && Number.isInteger(num) && num > 0) {
-                            const nextDuration = Math.min(num, totalPeriodsOfDay);
-                            const nextMaxStart = Math.max(1, totalPeriodsOfDay - nextDuration + 1);
-                            const nextStart = Math.min(entry.startPeriod, nextMaxStart);
-                            updateEntry(entry.id, { duration: nextDuration, startPeriod: nextStart });
-                          } else {
-                            updateEntry(entry.id, { duration: 0 });
-                          }
-                        }}
-                        fullWidth
-                        error={entry.duration <= 0 ? 'Duration must be at least 1 period.' : undefined}
-                      />
+            {totalPeriodsOfDay === 0 ? (
+              <EmptyState
+                icon={Calendar}
+                title="Holiday / No Periods"
+                description={`No periods configured for ${DAY_LABEL[selectedDayId]}. Update Settings to add periods for this day.`}
+                actionLabel="Go to Settings"
+                onAction={() => navigate('/settings')}
+              />
+            ) : currentEntries.length === 0 && !isEditing ? (
+              <EmptyState
+                icon={Calendar}
+                title="No Classes Added"
+                description={`Add classes for ${selectedDay} to start tracking attendance`}
+                actionLabel="Add Class"
+                onAction={handleAddClass}
+              />
+            ) : (
+              <div className="space-y-3">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-sm font-medium text-text-secondary">
+                    {currentEntries.length} classes • {currentOccupiedCount}/{totalPeriodsOfDay} slots filled
+                  </h3>
+                  {!isEditing && (
+                    <button
+                      onClick={() => setIsEditing(true)}
+                      className="text-sm text-accent font-medium hover:underline"
+                    >
+                      Edit
+                    </button>
+                  )}
+                </div>
+                
+                {isDayFull && (
+                  <p className="text-sm text-text-muted bg-bg-muted px-3 py-2 rounded-xl border border-border">
+                    All periods for this day are filled
+                  </p>
+                )}
+                
+                {dayError && (
+                  <p className="text-sm text-danger bg-danger/5 px-3 py-2 rounded-xl border border-danger">
+                    {dayError}
+                  </p>
+                )}
 
-                      <div>
-                        <label className="block mb-2 text-sm font-medium text-text-primary">
-                          Start Period
-                        </label>
-                        {entry.duration <= 0 ? (
-                          <div className="w-full px-4 py-3 rounded-[10px] border border-border bg-bg-muted text-text-muted cursor-not-allowed">
-                            Set a positive duration first
-                          </div>
-                        ) : (
-                          <select
-                            value={entry.startPeriod}
-                            onChange={(e) => updateEntry(entry.id, { startPeriod: Number(e.target.value) })}
-                            className="w-full px-4 py-3 rounded-[10px] border border-border bg-bg-primary text-text-primary focus:outline-none focus:ring-2 focus:ring-text-primary/20"
+                {currentEntries.map((entry) => {
+                  const subject = subjectMap.get(entry.subjectId);
+                  const end = entry.startPeriod + entry.duration - 1;
+                  const getStartOptions = (duration: number) => {
+                    if (duration <= 0) return [];
+                    const maxStart = Math.max(1, totalPeriodsOfDay - duration + 1);
+                    return Array.from({ length: maxStart }, (_, i) => i + 1);
+                  };
+                  const startOptions = getStartOptions(entry.duration);
+
+                  return (
+                    <div
+                      key={entry.id}
+                      className="bg-bg-primary p-4 rounded-xl border border-border shadow-sm border-l-4 border-l-accent"
+                    >
+                      <div className="flex items-center justify-between mb-2">
+                        <span className="text-xs font-semibold uppercase tracking-wider text-text-muted bg-bg-muted px-2 py-0.5 rounded">
+                          Period {entry.startPeriod}–{end}
+                        </span>
+                        {isEditing && (
+                          <button
+                            onClick={() => handleRemoveEntry(entry.id)}
+                            className="p-1 hover:bg-bg-muted rounded text-danger"
                           >
-                            {startOptions.map(p => (
-                              <option key={p} value={p}>
-                                {p} (occupies {p}–{p + entry.duration - 1})
-                              </option>
-                            ))}
-                          </select>
+                            <Trash2 className="w-4 h-4" />
+                          </button>
                         )}
                       </div>
 
-                      {entryErrors[entry.id] && (
-                        <p className="text-sm text-danger">{entryErrors[entry.id]}</p>
+                      {isEditing ? (
+                        <div className="space-y-3 pt-2">
+                          <div>
+                            <label className="block mb-1 text-xs font-medium text-text-secondary">
+                              Subject
+                            </label>
+                            <select
+                              value={entry.subjectId}
+                              onChange={(e) => updateEntry(entry.id, { subjectId: e.target.value })}
+                              className="w-full px-3 py-2 rounded-lg border border-border bg-bg-primary text-text-primary text-sm focus:outline-none focus:ring-2 focus:ring-accent/20"
+                            >
+                              <option value="">Select a subject</option>
+                              {subjects.map((s) => (
+                                <option key={s.id} value={s.id}>
+                                  {s.name} ({s.type})
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+
+                          <Input
+                            type="text"
+                            inputMode="numeric"
+                            label="Duration (periods)"
+                            value={entry.duration > 0 ? entry.duration.toString() : ''}
+                            placeholder="1"
+                            onChange={(e) => {
+                              const str = e.target.value;
+                              if (!str.trim()) {
+                                updateEntry(entry.id, { duration: 0 });
+                                return;
+                              }
+                              const num = Number(str);
+                              if (!isNaN(num) && Number.isInteger(num) && num > 0) {
+                                const nextDuration = Math.min(num, totalPeriodsOfDay);
+                                const nextMaxStart = Math.max(1, totalPeriodsOfDay - nextDuration + 1);
+                                const nextStart = Math.min(entry.startPeriod, nextMaxStart);
+                                updateEntry(entry.id, { duration: nextDuration, startPeriod: nextStart });
+                              } else {
+                                updateEntry(entry.id, { duration: 0 });
+                              }
+                            }}
+                            fullWidth
+                            error={entry.duration <= 0 ? 'Duration must be at least 1 period.' : undefined}
+                          />
+
+                          <div>
+                            <label className="block mb-1 text-xs font-medium text-text-secondary">
+                              Start Period
+                            </label>
+                            {entry.duration <= 0 ? (
+                              <div className="w-full px-3 py-2 rounded-lg border border-border bg-bg-muted text-text-muted text-sm">
+                                Set duration first
+                              </div>
+                            ) : (
+                              <select
+                                value={entry.startPeriod}
+                                onChange={(e) => updateEntry(entry.id, { startPeriod: Number(e.target.value) })}
+                                className="w-full px-3 py-2 rounded-lg border border-border bg-bg-primary text-text-primary text-sm focus:outline-none focus:ring-2 focus:ring-accent/20"
+                              >
+                                {startOptions.map(p => (
+                                  <option key={p} value={p}>
+                                    Period {p} (occupies {p}–{p + entry.duration - 1})
+                                  </option>
+                                ))}
+                              </select>
+                            )}
+                          </div>
+
+                          {entryErrors[entry.id] && (
+                            <p className="text-xs text-danger">{entryErrors[entry.id]}</p>
+                          )}
+                        </div>
+                      ) : (
+                        <div>
+                          <p className="text-base font-semibold text-text-primary">
+                            {subject?.name ?? 'Unknown Subject'}
+                          </p>
+                          <p className="text-xs text-text-muted mt-0.5">
+                            {subject?.type ? `${subject.type.toUpperCase()} • ` : ''}Duration: {entry.duration} {entry.duration === 1 ? 'period' : 'periods'}
+                          </p>
+                        </div>
                       )}
                     </div>
-                  ) : (
-                    <div>
-                      <p className="text-base font-medium text-text-primary">
-                        {subject?.name ?? 'Unknown Subject'}
-                      </p>
-                      <p className="text-xs text-text-muted mt-1">
-                        {subject?.type ? `${subject.type.toUpperCase()} • ` : ''}Start: {entry.startPeriod} • Duration: {entry.duration}
-                      </p>
+                  );
+                })}
+
+                {isEditing && (
+                  <div className="space-y-3 pt-2">
+                    <Button
+                      onClick={handleAddClass}
+                      variant="secondary"
+                      fullWidth
+                      disabled={isDayFull}
+                    >
+                      <Plus className="w-4 h-4 inline mr-2" />
+                      Add Class
+                    </Button>
+
+                    <div className="flex gap-3">
+                      <Button onClick={handleCancel} variant="secondary" fullWidth>
+                        Cancel
+                      </Button>
+                      <Button onClick={handleSave} variant="primary" fullWidth>
+                        Save Changes
+                      </Button>
                     </div>
-                  )}
-                </div>
-              )})}
-            </div>
-
-            {isEditing && (
-              <>
-                <Button
-                  onClick={handleAddClass}
-                  variant="secondary"
-                  fullWidth
-                  disabled={isDayFull}
-                >
-                  <Plus className="w-4 h-4 inline mr-2" />
-                  Add Class
-                </Button>
-
-                {isDayFull && (
-                  <p className="text-sm text-danger">All periods for this day are filled</p>
+                  </div>
                 )}
-
-                {dayError && (
-                  <p className="text-sm text-danger">{dayError}</p>
-                )}
-
-                <div className="flex gap-3">
-                  <Button
-                    onClick={handleCancel}
-                    variant="secondary"
-                    fullWidth
-                  >
-                    Cancel
-                  </Button>
-                  <Button
-                    onClick={handleSave}
-                    variant="primary"
-                    fullWidth
-                    disabled={Object.keys(entryErrors).length > 0}
-                  >
-                    Save
-                  </Button>
-                </div>
-              </>
+              </div>
             )}
           </>
         )}
+
+        {/* OCR Scanner Modal */}
+        {showOCRScanner && (
+          <TimetableScannerOCR
+            onScanComplete={handleOCRScanComplete}
+            onClose={() => setShowOCRScanner(false)}
+            existingSubjects={subjects}
+          />
+        )}
       </div>
-
-      {/* OCR Scanner Modal (Tesseract.js - local processing) */}
-      {showOCRScanner && (
-        <TimetableScannerOCR
-          onScanComplete={handleOCRScanComplete}
-          onClose={() => setShowOCRScanner(false)}
-          existingSubjects={subjects}
-        />
-      )}
-
-      {/* Overwrite Confirmation Dialog */}
-      {showOverwriteConfirm && (
-        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
-          <div className="bg-bg-primary rounded-xl max-w-sm w-full p-4">
-            <h3 className="text-lg font-semibold text-text-primary mb-2">
-              Replace Existing Timetable?
-            </h3>
-            <p className="text-sm text-text-secondary mb-4">
-              You already have a timetable configured. This will replace all existing data with the scanned timetable.
-            </p>
-            <div className="flex gap-2">
-              <Button
-                variant="secondary"
-                onClick={handleCancelOverwrite}
-                className="flex-1"
-              >
-                Cancel
-              </Button>
-              <Button
-                variant="danger"
-                onClick={handleConfirmOverwrite}
-                className="flex-1"
-              >
-                Replace
-              </Button>
-            </div>
-          </div>
-        </div>
-      )}
 
       <BottomNav />
     </div>

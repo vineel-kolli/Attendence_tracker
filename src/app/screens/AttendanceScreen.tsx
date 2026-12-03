@@ -5,11 +5,10 @@ import { PeriodCard } from '@/app/components/PeriodCard';
 import { Button } from '@/app/components/Button';
 import { Input } from '@/app/components/Input';
 import { EmptyState } from '@/app/components/EmptyState';
-import { Calendar, Check, CalendarOff } from 'lucide-react';
+import { Calendar, Check, CalendarOff, ImageIcon } from 'lucide-react';
 import { storage } from '@/utils/storage';
 import {
   formatDate,
-  getDayName,
   calculateAttendanceStats,
   getDayIdFromDate,
   buildOccupiedSlotsForDay,
@@ -37,57 +36,57 @@ export const AttendanceScreen: React.FC = () => {
 
     const dayId = getDayIdFromDate(date);
     const totalPeriodsOfDay = settings.days[dayId]?.totalPeriods ?? 0;
+    const setupDone = isSetupComplete(settings, subjects);
 
-    if (!isSetupComplete(settings, subjects) || totalPeriodsOfDay === 0) {
+    let computedPeriods: Period[] = [];
+
+    if (!setupDone) {
       setNeedsSetup(true);
       setPeriods([]);
     } else {
       setNeedsSetup(false);
-      const slots = buildOccupiedSlotsForDay({
-        dayId,
-        timetable: timetableV2,
-        subjects,
-        totalPeriods: totalPeriodsOfDay,
-      });
+      if (totalPeriodsOfDay > 0) {
+        const slots = buildOccupiedSlotsForDay({
+          dayId,
+          timetable: timetableV2,
+          subjects,
+          totalPeriods: totalPeriodsOfDay,
+        });
 
-      // Only conducted periods (occupied slots) become attendance rows.
-      const todayPeriods: Period[] = slots.map(slot => ({
-        id: `${formatDate(date)}-${dayId}-P${slot.periodIndex}`,
-        periodNumber: slot.periodIndex,
-        subject: slot.subjectName,
-      }));
-      setPeriods(todayPeriods);
+        computedPeriods = slots.map(slot => ({
+          id: `${formatDate(date)}-${dayId}-P${slot.periodIndex}`,
+          periodNumber: slot.periodIndex,
+          subject: slot.subjectName,
+        }));
+      }
+      setPeriods(computedPeriods);
     }
 
-    // Check if attendance already marked
     const attendanceRecords = storage.getAttendance();
     const todayRecord = attendanceRecords.find(r => r.date === formatDate(date));
     if (todayRecord) {
-      // Check if today is marked as holiday
       if (todayRecord.isHoliday) {
         setIsHoliday(true);
         setHolidayReason(todayRecord.holidayReason || 'Holiday');
         return;
       }
 
-      // Check if period IDs match current timetable (timetable may have changed)
-      const currentPeriodIds = new Set(periods.map(p => p.id));
+      const currentPeriodIds = new Set(computedPeriods.map(p => p.id));
       const recordedPeriodIds = new Set(Object.keys(todayRecord.periods));
-      const hasMismatch = Array.from(recordedPeriodIds).some(id => !currentPeriodIds.has(id)) ||
-                          Array.from(currentPeriodIds).some(id => !recordedPeriodIds.has(id));
-      
-      if (hasMismatch && periods.length > 0) {
-        // Show non-blocking notice if timetable changed
-        toast.info('Timetable changed since this attendance was first recorded; some periods may not line up exactly.', {
-          duration: 5000,
-        });
+      const hasMismatch =
+        Array.from(recordedPeriodIds).some(id => !currentPeriodIds.has(id)) ||
+        Array.from(currentPeriodIds).some(id => !recordedPeriodIds.has(id));
+
+      if (hasMismatch && computedPeriods.length > 0) {
+        toast.info(
+          'Timetable changed since this attendance was first recorded; some periods may not line up exactly.',
+          { duration: 5000 }
+        );
       }
-      
+
       setAttendance(todayRecord.periods);
     }
 
-    // Calculate current attendance percentage
-    // Stats are period-accurate because records store per-conducted-period status.
     const stats = calculateAttendanceStats(attendanceRecords, settings.attendanceBaseline);
     setCurrentAttendance(stats.attendancePercentage);
   }, [date]);
@@ -107,13 +106,12 @@ export const AttendanceScreen: React.FC = () => {
     };
 
     storage.addAttendance(dailyAttendance);
-    
-    // Recalculate stats
+
     const attendanceRecords = storage.getAttendance();
     const settings = storage.getSettingsV2();
     const stats = calculateAttendanceStats(attendanceRecords, settings.attendanceBaseline);
     setCurrentAttendance(stats.attendancePercentage);
-    
+
     toast.success('Attendance saved successfully!');
   };
 
@@ -121,13 +119,12 @@ export const AttendanceScreen: React.FC = () => {
     storage.markHoliday(formatDate(date), holidayReason || 'Holiday');
     setIsHoliday(true);
     setShowHolidayForm(false);
-    
-    // Recalculate stats
+
     const attendanceRecords = storage.getAttendance();
     const settings = storage.getSettingsV2();
     const stats = calculateAttendanceStats(attendanceRecords, settings.attendanceBaseline);
     setCurrentAttendance(stats.attendancePercentage);
-    
+
     toast.success('Today marked as holiday!');
   };
 
@@ -135,13 +132,12 @@ export const AttendanceScreen: React.FC = () => {
     storage.unmarkHoliday(formatDate(date));
     setIsHoliday(false);
     setHolidayReason('');
-    
-    // Recalculate stats
+
     const attendanceRecords = storage.getAttendance();
     const settings = storage.getSettingsV2();
     const stats = calculateAttendanceStats(attendanceRecords, settings.attendanceBaseline);
     setCurrentAttendance(stats.attendancePercentage);
-    
+
     toast.success('Holiday removed!');
   };
 
@@ -150,35 +146,69 @@ export const AttendanceScreen: React.FC = () => {
   return (
     <div className="min-h-screen bg-bg-secondary pb-20">
       <AppBar title="Mark Attendance" />
-      
+
       <div className="max-w-md mx-auto p-4 space-y-6">
-        {/* Date and Attendance Card */}
-        <div className="bg-bg-primary p-4 rounded-[10px] border border-border">
-          <div className="flex items-center justify-between mb-2">
+        <div className="bg-bg-primary p-4 rounded-xl border border-border shadow-sm">
+          <div className="flex items-center justify-between">
             <div>
-              <p className="text-sm text-text-muted">Today</p>
-              <p className="text-lg font-semibold text-text-primary">
-                {date.toLocaleDateString('en-US', { 
-                  weekday: 'long', 
-                  month: 'long', 
-                  day: 'numeric' 
+              <p className="text-xs font-medium text-text-muted uppercase tracking-wider">Today</p>
+              <p className="text-lg font-semibold text-text-primary mt-0.5">
+                {date.toLocaleDateString('en-US', {
+                  weekday: 'long',
+                  month: 'long',
+                  day: 'numeric',
                 })}
               </p>
             </div>
-            <div className="text-right">
-              <p className="text-sm text-text-muted">Current</p>
-              <p className={`text-2xl font-semibold ${
-                currentAttendance >= 75 ? 'text-success' : 
-                currentAttendance >= 65 ? 'text-warning' : 'text-danger'
-              }`}>
-                {currentAttendance}%
-              </p>
-            </div>
+            {!needsSetup && (
+              <div className="text-right">
+                <p className="text-xs font-medium text-text-muted uppercase tracking-wider">Current</p>
+                <p
+                  className={`text-2xl font-bold mt-0.5 ${
+                    currentAttendance >= 75
+                      ? 'text-success'
+                      : currentAttendance >= 65
+                      ? 'text-warning'
+                      : 'text-danger'
+                  }`}
+                >
+                  {currentAttendance}%
+                </p>
+              </div>
+            )}
           </div>
         </div>
 
-        {isHoliday ? (
-          <div className="bg-bg-primary p-4 rounded-[10px] border border-border space-y-4">
+        {needsSetup ? (
+          <div className="bg-bg-primary rounded-2xl p-6 border border-border text-center shadow-sm space-y-4">
+            <div className="w-16 h-16 bg-accent/10 rounded-full flex items-center justify-center mx-auto text-accent">
+              <Calendar className="w-8 h-8" />
+            </div>
+            <div className="space-y-1">
+              <h2 className="text-lg font-semibold text-text-primary">No Timetable Configured</h2>
+              <p className="text-sm text-text-muted">
+                Import your schedule in seconds by scanning a timetable photo, or configure your subjects manually.
+              </p>
+            </div>
+
+            <div className="flex flex-col gap-2.5 pt-2">
+              <Button
+                onClick={() => navigate('/timetable')}
+                className="w-full flex items-center justify-center gap-2 py-3"
+              >
+                <ImageIcon className="w-4 h-4" /> Scan Timetable Photo
+              </Button>
+              <Button
+                variant="secondary"
+                onClick={() => navigate('/settings')}
+                className="w-full"
+              >
+                Set Up Manually
+              </Button>
+            </div>
+          </div>
+        ) : isHoliday ? (
+          <div className="bg-bg-primary p-4 rounded-xl border border-border space-y-4">
             <div className="bg-accent/10 p-4 rounded-lg flex items-center gap-3">
               <CalendarOff className="w-8 h-8 text-accent" />
               <div>
@@ -193,18 +223,13 @@ export const AttendanceScreen: React.FC = () => {
         ) : periods.length === 0 ? (
           <EmptyState
             icon={Calendar}
-            title={needsSetup ? 'Setup Required' : 'No Classes Today'}
-            description={
-              needsSetup
-                ? 'Configure your day periods and subjects in Settings, then add classes to your timetable.'
-                : 'There are no conducted classes scheduled for today.'
-            }
-            actionLabel={needsSetup ? 'Go to Settings' : undefined}
-            onAction={needsSetup ? () => navigate('/settings') : undefined}
+            title="No Classes Today"
+            description="You have no conducted classes scheduled for today. Enjoy your free day!"
+            actionLabel="View Full Timetable"
+            onAction={() => navigate('/timetable')}
           />
         ) : (
           <>
-            {/* Holiday Option */}
             {!showHolidayForm && (
               <Button
                 variant="secondary"
@@ -217,7 +242,7 @@ export const AttendanceScreen: React.FC = () => {
             )}
 
             {showHolidayForm && (
-              <div className="bg-bg-primary p-4 rounded-[10px] border border-border space-y-3">
+              <div className="bg-bg-primary p-4 rounded-xl border border-border space-y-3">
                 <p className="text-xs text-text-muted">
                   This will skip attendance for today. Use for public holidays, festivals, etc.
                 </p>
@@ -239,11 +264,10 @@ export const AttendanceScreen: React.FC = () => {
               </div>
             )}
 
-            {/* Periods List */}
             {!showHolidayForm && (
               <div className="space-y-3">
                 <h3 className="text-sm font-medium text-text-secondary">
-                  Today's Classes ({periods.length})
+                  Today&apos;s Classes ({periods.length})
                 </h3>
                 {periods.map(period => (
                   <PeriodCard
@@ -256,7 +280,6 @@ export const AttendanceScreen: React.FC = () => {
               </div>
             )}
 
-            {/* Save Button */}
             {!showHolidayForm && (
               <>
                 {periods.length > 0 && !isAllMarked && (

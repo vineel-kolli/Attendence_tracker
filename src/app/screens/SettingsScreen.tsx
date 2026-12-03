@@ -1,14 +1,28 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { AppBar } from '@/app/components/AppBar';
 import { BottomNav } from '@/app/components/BottomNav';
 import { Input } from '@/app/components/Input';
 import { Button } from '@/app/components/Button';
 import { storage } from '@/utils/storage';
-import { AppSettingsV2, SubjectV2, DayId, SubjectType, DayConfig, AttendanceBaseline } from '@/types';
-import { Plus, Trash2, Minus, X, ChevronRight, AlertTriangle, Edit3, Check } from 'lucide-react';
+import {
+  AppSettingsV2,
+  SubjectV2,
+  DayId,
+  SubjectType,
+  DayConfig,
+  AttendanceBaseline,
+  DailyAttendance,
+  TimetableV2,
+} from '@/types';
+import { Plus, Trash2, Minus, X, AlertTriangle, Edit3, Check } from 'lucide-react';
 import { toast } from 'sonner';
 
 type SettingsTab = 'periods' | 'subjects' | 'attendance';
+
+interface SubjectWithBaseline extends SubjectV2 {
+  baselineTotal?: number;
+  baselineAttended?: number;
+}
 
 const DAY_LABELS: Array<{ id: DayId; label: string; short: string }> = [
   { id: 'Mon', label: 'Monday', short: 'Mon' },
@@ -25,20 +39,24 @@ export const SettingsScreen: React.FC = () => {
 
   // Saved data (source of truth)
   const [savedSettings, setSavedSettings] = useState<AppSettingsV2 | null>(null);
-  const [savedSubjects, setSavedSubjects] = useState<SubjectV2[]>([]);
+  const [savedSubjects, setSavedSubjects] = useState<SubjectWithBaseline[]>([]);
+  const [attendanceRecords, setAttendanceRecords] = useState<DailyAttendance[]>([]);
+  const [timetable, setTimetable] = useState<TimetableV2>({});
 
   // Period editing
   const [periodDuration, setPeriodDuration] = useState(45);
   const [dayTotals, setDayTotals] = useState<Record<DayId, number>>({} as Record<DayId, number>);
   const [hasUnsavedPeriodChanges, setHasUnsavedPeriodChanges] = useState(false);
 
-  // Subject editing modal
-  const [editingSubject, setEditingSubject] = useState<SubjectV2 | null>(null);
+  // Subject editing modal (includes individual subject attendance adjustment)
+  const [editingSubject, setEditingSubject] = useState<SubjectWithBaseline | null>(null);
   const [isAddingSubject, setIsAddingSubject] = useState(false);
   const [subjectName, setSubjectName] = useState('');
   const [subjectType, setSubjectType] = useState<SubjectType>('theory');
+  const [subjectAttended, setSubjectAttended] = useState('');
+  const [subjectTotal, setSubjectTotal] = useState('');
 
-  // Attendance baseline editing
+  // Overall Attendance baseline editing
   const [baselineTotalClasses, setBaselineTotalClasses] = useState('');
   const [baselineAttendedClasses, setBaselineAttendedClasses] = useState('');
   const [baselineUpToDate, setBaselineUpToDate] = useState('');
@@ -49,38 +67,84 @@ export const SettingsScreen: React.FC = () => {
     const loaded = storage.getSettingsV2();
     setSavedSettings(loaded);
     setPeriodDuration(loaded.periodDurationMinutes);
-    
+
     const totals: Record<DayId, number> = {} as Record<DayId, number>;
-    DAY_LABELS.forEach(d => {
+    DAY_LABELS.forEach((d) => {
       totals[d.id] = loaded.days[d.id]?.totalPeriods ?? 0;
     });
     setDayTotals(totals);
 
-    // Load baseline if exists
     if (loaded.attendanceBaseline) {
       setBaselineTotalClasses(loaded.attendanceBaseline.totalClasses.toString());
       setBaselineAttendedClasses(loaded.attendanceBaseline.attendedClasses.toString());
       setBaselineUpToDate(loaded.attendanceBaseline.upToDate);
     }
 
-    const loadedSubjects = storage.getSubjectsV2();
-    setSavedSubjects(loadedSubjects);
+    setSavedSubjects(storage.getSubjectsV2() as SubjectWithBaseline[]);
+    setAttendanceRecords(storage.getAttendance());
+    setTimetable(storage.getTimetableV2());
   }, []);
 
   // Track unsaved period changes
   useEffect(() => {
     if (!savedSettings) return;
-    
+
     const durationChanged = periodDuration !== savedSettings.periodDurationMinutes;
-    const totalsChanged = DAY_LABELS.some(d => 
-      (dayTotals[d.id] ?? 0) !== (savedSettings.days[d.id]?.totalPeriods ?? 0)
+    const totalsChanged = DAY_LABELS.some(
+      (d) => (dayTotals[d.id] ?? 0) !== (savedSettings.days[d.id]?.totalPeriods ?? 0)
     );
-    
+
     setHasUnsavedPeriodChanges(durationChanged || totalsChanged);
   }, [periodDuration, dayTotals, savedSettings]);
 
+  // Compute recorded attendance per subject from daily logs + baseline
+  const subjectStatsMap = useMemo(() => {
+    const stats = new Map<string, { attended: number; total: number; percentage: number }>();
+
+    savedSubjects.forEach((sub) => {
+      let recordedAttended = 0;
+      let recordedTotal = 0;
+
+      attendanceRecords.forEach((record) => {
+        if (record.isHoliday) return;
+        Object.entries(record.periods).forEach(([periodKey, status]) => {
+          // Period keys follow `${date}-${dayId}-P${periodIndex}`
+          const parts = periodKey.split('-');
+          const dayId = parts[parts.length - 2] as DayId;
+          const periodStr = parts[parts.length - 1];
+          const periodNum = parseInt(periodStr?.replace('P', '') || '0', 10);
+
+          const dayEntries = timetable[dayId] || [];
+          const matchingEntry = dayEntries.find(
+            (e) =>
+              e.subjectId === sub.id &&
+              periodNum >= e.startPeriod &&
+              periodNum <= e.startPeriod + e.duration - 1
+          );
+
+          if (matchingEntry) {
+            recordedTotal += 1;
+            if (status === 'present') {
+              recordedAttended += 1;
+            }
+          }
+        });
+      });
+
+      const baseAttended = sub.baselineAttended ?? 0;
+      const baseTotal = sub.baselineTotal ?? 0;
+      const total = recordedTotal + baseTotal;
+      const attended = recordedAttended + baseAttended;
+      const percentage = total > 0 ? Math.round((attended / total) * 100) : 0;
+
+      stats.set(sub.id, { attended, total, percentage });
+    });
+
+    return stats;
+  }, [savedSubjects, attendanceRecords, timetable]);
+
   const handleDayPeriodChange = (dayId: DayId, delta: number) => {
-    setDayTotals(prev => ({
+    setDayTotals((prev) => ({
       ...prev,
       [dayId]: Math.max(0, Math.min(14, (prev[dayId] ?? 0) + delta)),
     }));
@@ -88,11 +152,12 @@ export const SettingsScreen: React.FC = () => {
 
   const handleSavePeriods = () => {
     const days: Record<DayId, DayConfig> = {} as Record<DayId, DayConfig>;
-    DAY_LABELS.forEach(d => {
+    DAY_LABELS.forEach((d) => {
       days[d.id] = { day: d.id, totalPeriods: dayTotals[d.id] ?? 0 };
     });
 
     const newSettings: AppSettingsV2 = {
+      ...savedSettings,
       periodDurationMinutes: periodDuration,
       days,
     };
@@ -103,10 +168,12 @@ export const SettingsScreen: React.FC = () => {
     toast.success('Period settings saved!');
   };
 
-  const handleOpenEditSubject = (subject: SubjectV2) => {
+  const handleOpenEditSubject = (subject: SubjectWithBaseline) => {
     setEditingSubject(subject);
     setSubjectName(subject.name);
     setSubjectType(subject.type);
+    setSubjectAttended((subject.baselineAttended ?? 0).toString());
+    setSubjectTotal((subject.baselineTotal ?? 0).toString());
     setIsAddingSubject(false);
   };
 
@@ -114,6 +181,8 @@ export const SettingsScreen: React.FC = () => {
     setEditingSubject(null);
     setSubjectName('');
     setSubjectType('theory');
+    setSubjectAttended('0');
+    setSubjectTotal('0');
     setIsAddingSubject(true);
   };
 
@@ -122,6 +191,8 @@ export const SettingsScreen: React.FC = () => {
     setIsAddingSubject(false);
     setSubjectName('');
     setSubjectType('theory');
+    setSubjectAttended('');
+    setSubjectTotal('');
   };
 
   const handleSaveSubject = () => {
@@ -130,25 +201,41 @@ export const SettingsScreen: React.FC = () => {
       return;
     }
 
+    const parsedAttended = Math.max(0, parseInt(subjectAttended || '0', 10) || 0);
+    const parsedTotal = Math.max(0, parseInt(subjectTotal || '0', 10) || 0);
+
+    if (parsedAttended > parsedTotal) {
+      toast.error('Prior attended classes cannot exceed prior total classes');
+      return;
+    }
+
     if (isAddingSubject) {
-      const newSubject: SubjectV2 = {
+      const newSubject: SubjectWithBaseline = {
         id: `subject-${Date.now()}`,
         name: subjectName.trim(),
         type: subjectType,
+        baselineAttended: parsedAttended,
+        baselineTotal: parsedTotal,
       };
       const updated = [...savedSubjects, newSubject];
       storage.setSubjectsV2(updated);
       setSavedSubjects(updated);
       toast.success('Subject added!');
     } else if (editingSubject) {
-      const updated = savedSubjects.map(s =>
+      const updated = savedSubjects.map((s) =>
         s.id === editingSubject.id
-          ? { ...s, name: subjectName.trim(), type: subjectType }
+          ? {
+              ...s,
+              name: subjectName.trim(),
+              type: subjectType,
+              baselineAttended: parsedAttended,
+              baselineTotal: parsedTotal,
+            }
           : s
       );
       storage.setSubjectsV2(updated);
       setSavedSubjects(updated);
-      toast.success('Subject updated!');
+      toast.success('Subject & attendance updated!');
     }
 
     handleCloseSubjectModal();
@@ -156,8 +243,8 @@ export const SettingsScreen: React.FC = () => {
 
   const handleDeleteSubject = () => {
     if (!editingSubject) return;
-    
-    const updated = savedSubjects.filter(s => s.id !== editingSubject.id);
+
+    const updated = savedSubjects.filter((s) => s.id !== editingSubject.id);
     storage.setSubjectsV2(updated);
     setSavedSubjects(updated);
     toast.success('Subject deleted!');
@@ -217,7 +304,6 @@ export const SettingsScreen: React.FC = () => {
     const newSettings: AppSettingsV2 = {
       periodDurationMinutes: savedSettings.periodDurationMinutes,
       days: savedSettings.days,
-      // Remove attendanceBaseline
     };
 
     storage.setSettingsV2(newSettings);
@@ -258,10 +344,10 @@ export const SettingsScreen: React.FC = () => {
 
   const formatDisplayDate = (dateStr: string) => {
     const date = new Date(dateStr);
-    return date.toLocaleDateString('en-US', { 
-      year: 'numeric', 
-      month: 'short', 
-      day: 'numeric' 
+    return date.toLocaleDateString('en-US', {
+      year: 'numeric',
+      month: 'short',
+      day: 'numeric',
     });
   };
 
@@ -321,7 +407,7 @@ export const SettingsScreen: React.FC = () => {
                 <span className="text-sm text-text-primary">Duration</span>
                 <div className="flex items-center gap-3">
                   <button
-                    onClick={() => setPeriodDuration(prev => Math.max(15, prev - 5))}
+                    onClick={() => setPeriodDuration((prev) => Math.max(15, prev - 5))}
                     className="w-8 h-8 rounded-full bg-bg-muted flex items-center justify-center hover:bg-border transition-colors"
                   >
                     <Minus className="w-4 h-4 text-text-primary" />
@@ -330,7 +416,7 @@ export const SettingsScreen: React.FC = () => {
                     {periodDuration} min
                   </span>
                   <button
-                    onClick={() => setPeriodDuration(prev => Math.min(120, prev + 5))}
+                    onClick={() => setPeriodDuration((prev) => Math.min(120, prev + 5))}
                     className="w-8 h-8 rounded-full bg-bg-muted flex items-center justify-center hover:bg-border transition-colors"
                   >
                     <Plus className="w-4 h-4 text-text-primary" />
@@ -346,11 +432,11 @@ export const SettingsScreen: React.FC = () => {
                   Periods per Day
                 </p>
               </div>
-              
+
               {DAY_LABELS.map((d, index) => {
                 const periods = dayTotals[d.id] ?? 0;
                 const isHoliday = periods === 0;
-                
+
                 return (
                   <div
                     key={d.id}
@@ -361,7 +447,7 @@ export const SettingsScreen: React.FC = () => {
                     <span className={`text-sm ${isHoliday ? 'text-text-muted' : 'text-text-primary'}`}>
                       {d.label}
                     </span>
-                    
+
                     {isHoliday ? (
                       <div className="flex items-center gap-3">
                         <span className="text-xs text-text-muted italic mr-2">Holiday</span>
@@ -405,52 +491,83 @@ export const SettingsScreen: React.FC = () => {
           </div>
         )}
 
-        {/* SUBJECTS TAB */}
+        {/* SUBJECTS TAB (Now includes Subject-Wise Attendance & Edit button) */}
         {activeTab === 'subjects' && (
           <div className="space-y-4">
-            {/* Header */}
             <div className="flex items-center justify-between px-1">
-              <p className="text-sm text-text-muted">
-                Subjects • {savedSubjects.length}
+              <p className="text-xs font-medium text-text-muted uppercase tracking-wide">
+                Subject-Wise Attendance • {savedSubjects.length}
               </p>
             </div>
 
-            {/* Subject List */}
             {savedSubjects.length === 0 ? (
-              <div className="bg-bg-primary rounded-lg p-8 text-center">
-                <p className="text-sm text-text-muted mb-4">
-                  No subjects added yet
-                </p>
+              <div className="bg-bg-primary rounded-xl p-8 text-center border border-border">
+                <p className="text-sm text-text-muted mb-4">No subjects added yet</p>
                 <Button variant="primary" onClick={handleOpenAddSubject}>
                   <Plus className="w-4 h-4 inline mr-2" />
                   Add Subject
                 </Button>
               </div>
             ) : (
-              <div className="bg-bg-primary rounded-lg overflow-hidden">
-                {savedSubjects.map((subject, index) => (
-                  <button
-                    key={subject.id}
-                    onClick={() => handleOpenEditSubject(subject)}
-                    className={`w-full flex items-center justify-between px-4 py-3.5 hover:bg-bg-muted transition-colors ${
-                      index < savedSubjects.length - 1 ? 'border-b border-border' : ''
-                    }`}
-                  >
-                    <span className="text-sm font-medium text-text-primary">
-                      {subject.name}
-                    </span>
-                    <div className="flex items-center gap-2">
-                      <span className={`px-2 py-0.5 rounded text-xs font-medium ${
-                        subject.type === 'lab'
-                          ? 'bg-accent/10 text-accent'
-                          : 'bg-text-muted/10 text-text-muted'
-                      }`}>
-                        {subject.type === 'lab' ? 'Lab' : 'Theory'}
-                      </span>
-                      <ChevronRight className="w-4 h-4 text-text-muted" />
+              <div className="space-y-3">
+                {savedSubjects.map((subject) => {
+                  const stat = subjectStatsMap.get(subject.id) ?? {
+                    attended: 0,
+                    total: 0,
+                    percentage: 0,
+                  };
+
+                  return (
+                    <div
+                      key={subject.id}
+                      className="bg-bg-primary rounded-xl p-4 border border-border shadow-sm flex items-center justify-between gap-3"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2">
+                          <span className="text-base font-semibold text-text-primary truncate">
+                            {subject.name}
+                          </span>
+                          <span
+                            className={`px-2 py-0.5 rounded text-[10px] font-semibold uppercase tracking-wider flex-shrink-0 ${
+                              subject.type === 'lab'
+                                ? 'bg-accent/10 text-accent'
+                                : 'bg-bg-muted text-text-muted'
+                            }`}
+                          >
+                            {subject.type === 'lab' ? 'Lab' : 'Theory'}
+                          </span>
+                        </div>
+                        <p className="text-xs text-text-muted mt-1">
+                          {stat.total > 0
+                            ? `${stat.attended} / ${stat.total} classes attended`
+                            : 'No classes recorded yet'}
+                        </p>
+                      </div>
+
+                      <div className="flex items-center gap-3 flex-shrink-0">
+                        {stat.total > 0 && (
+                          <span
+                            className={`text-base font-bold ${
+                              stat.percentage >= 75
+                                ? 'text-success'
+                                : stat.percentage >= 65
+                                ? 'text-warning'
+                                : 'text-danger'
+                            }`}
+                          >
+                            {stat.percentage}%
+                          </span>
+                        )}
+                        <button
+                          onClick={() => handleOpenEditSubject(subject)}
+                          className="px-3 py-1.5 rounded-lg border border-border bg-bg-secondary hover:bg-bg-muted text-xs font-medium text-text-primary transition-colors"
+                        >
+                          Edit
+                        </button>
+                      </div>
                     </div>
-                  </button>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>
@@ -464,12 +581,18 @@ export const SettingsScreen: React.FC = () => {
               <div className="flex gap-3">
                 <AlertTriangle className="w-5 h-5 text-warning flex-shrink-0 mt-0.5" />
                 <div>
-                  <p className="text-sm font-medium text-warning mb-1">
-                    Important Notice
-                  </p>
+                  <p className="text-sm font-medium text-warning mb-1">Important Notice</p>
                   <p className="text-xs text-text-secondary">
-                    Using this feature will make subject-wise attendance inaccurate. 
-                    Only the overall attendance percentage will be correct.
+                    Using this overall baseline will override subject-wise breakdowns. To keep
+                    subject accuracy intact, edit individual subjects in the{' '}
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('subjects')}
+                      className="underline font-medium text-text-primary"
+                    >
+                      Subjects tab
+                    </button>
+                    .
                   </p>
                 </div>
               </div>
@@ -477,7 +600,6 @@ export const SettingsScreen: React.FC = () => {
 
             {/* Current Baseline Status or Edit Form */}
             {savedSettings?.attendanceBaseline && !isEditingBaseline ? (
-              // Display current baseline
               <div className="bg-bg-primary rounded-lg overflow-hidden">
                 <div className="px-4 py-3 border-b border-border flex items-center justify-between">
                   <div className="flex items-center gap-2">
@@ -515,7 +637,12 @@ export const SettingsScreen: React.FC = () => {
                   <div className="flex justify-between items-center pt-2 border-t border-border">
                     <span className="text-sm text-text-secondary">Base Percentage</span>
                     <span className="text-sm font-bold text-accent">
-                      {Math.round((savedSettings.attendanceBaseline.attendedClasses / savedSettings.attendanceBaseline.totalClasses) * 100)}%
+                      {Math.round(
+                        (savedSettings.attendanceBaseline.attendedClasses /
+                          savedSettings.attendanceBaseline.totalClasses) *
+                          100
+                      )}
+                      %
                     </span>
                   </div>
                 </div>
@@ -527,7 +654,6 @@ export const SettingsScreen: React.FC = () => {
                 </div>
               </div>
             ) : (
-              // Edit/Add form
               <div className="bg-bg-primary rounded-lg overflow-hidden">
                 <div className="px-4 py-3 border-b border-border">
                   <p className="text-xs font-medium text-text-muted uppercase tracking-wide">
@@ -536,29 +662,34 @@ export const SettingsScreen: React.FC = () => {
                 </div>
                 <div className="p-4 space-y-4">
                   <p className="text-xs text-text-secondary">
-                    Enter your attendance data up to a specific date. New attendance will be added on top of this baseline.
+                    Enter your attendance data up to a specific date. New attendance will be added
+                    on top of this baseline.
                   </p>
-                  
+
                   <Input
                     type="number"
                     label="Total Classes"
                     value={baselineTotalClasses}
-                    onChange={(e: React.ChangeEvent<HTMLInputElement>) => setBaselineTotalClasses(e.target.value)}
+                    onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
+                      setBaselineTotalClasses(e.target.value)
+                    }
                     placeholder="e.g., 120"
                     fullWidth
                     min="0"
                   />
-                  
+
                   <Input
                     type="number"
                     label="Attended Classes"
                     value={baselineAttendedClasses}
-                    onChange={(e: React.ChangeEvent<HTMLInputElement>) => setBaselineAttendedClasses(e.target.value)}
+                    onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
+                      setBaselineAttendedClasses(e.target.value)
+                    }
                     placeholder="e.g., 95"
                     fullWidth
                     min="0"
                   />
-                  
+
                   <div>
                     <label className="block mb-2 text-sm font-medium text-text-primary">
                       Up to Date
@@ -627,10 +758,10 @@ export const SettingsScreen: React.FC = () => {
       {/* Subject Edit/Add Bottom Sheet */}
       {(editingSubject || isAddingSubject) && (
         <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50">
-          <div className="w-full max-w-md bg-bg-primary rounded-t-2xl p-6">
+          <div className="w-full max-w-md bg-bg-primary rounded-t-2xl p-6 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between mb-6">
               <h3 className="text-lg font-semibold text-text-primary">
-                {isAddingSubject ? 'Add Subject' : 'Edit Subject'}
+                {isAddingSubject ? 'Add Subject' : 'Edit Subject & Attendance'}
               </h3>
               <button
                 onClick={handleCloseSubjectModal}
@@ -651,11 +782,10 @@ export const SettingsScreen: React.FC = () => {
               />
 
               <div>
-                <label className="block mb-2 text-sm font-medium text-text-primary">
-                  Type
-                </label>
+                <label className="block mb-2 text-sm font-medium text-text-primary">Type</label>
                 <div className="flex gap-2">
                   <button
+                    type="button"
                     onClick={() => setSubjectType('theory')}
                     className={`flex-1 py-2.5 rounded-lg text-sm font-medium transition-colors ${
                       subjectType === 'theory'
@@ -666,6 +796,7 @@ export const SettingsScreen: React.FC = () => {
                     Theory
                   </button>
                   <button
+                    type="button"
                     onClick={() => setSubjectType('lab')}
                     className={`flex-1 py-2.5 rounded-lg text-sm font-medium transition-colors ${
                       subjectType === 'lab'
@@ -675,6 +806,44 @@ export const SettingsScreen: React.FC = () => {
                   >
                     Lab
                   </button>
+                </div>
+              </div>
+
+              {/* Individual Subject Prior Attendance Adjustment */}
+              <div className="pt-2 border-t border-border space-y-3">
+                <div>
+                  <p className="text-sm font-medium text-text-primary">
+                    Subject Attendance Adjustment
+                  </p>
+                  <p className="text-xs text-text-muted mt-0.5">
+                    Add prior classes held before using the app. Daily marked periods will add on
+                    top of these counts.
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <Input
+                    type="number"
+                    label="Attended Classes"
+                    value={subjectAttended}
+                    onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
+                      setSubjectAttended(e.target.value)
+                    }
+                    placeholder="0"
+                    fullWidth
+                    min="0"
+                  />
+                  <Input
+                    type="number"
+                    label="Total Classes"
+                    value={subjectTotal}
+                    onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
+                      setSubjectTotal(e.target.value)
+                    }
+                    placeholder="0"
+                    fullWidth
+                    min="0"
+                  />
                 </div>
               </div>
             </div>
@@ -700,4 +869,3 @@ export const SettingsScreen: React.FC = () => {
     </div>
   );
 };
-

@@ -4,32 +4,46 @@ import { AppBar } from '@/app/components/AppBar';
 import { BottomNav } from '@/app/components/BottomNav';
 import { Input } from '@/app/components/Input';
 import { Button } from '@/app/components/Button';
-import { LogOut, Mail, User as UserIcon, Hash, Settings as SettingsIcon, ChevronRight, X } from 'lucide-react';
+import {
+  LogOut,
+  Mail,
+  User as UserIcon,
+  Hash,
+  Settings as SettingsIcon,
+  ChevronRight,
+  X,
+  Trash2,
+  RotateCcw,
+  AlertTriangle,
+} from 'lucide-react';
 import { storage } from '@/utils/storage';
 import { authService } from '@/utils/authService';
 import { firestoreService } from '@/utils/firestoreService';
 import { toast } from 'sonner';
 
+type ResetActionType = 'timetable' | 'attendance' | 'all' | null;
+
 export const ProfileScreen: React.FC = () => {
   const navigate = useNavigate();
   const user = storage.getUser();
-  
+
   const [isEditing, setIsEditing] = useState(false);
   const [fullName, setFullName] = useState(user?.fullName || '');
   const [rollNumber, setRollNumber] = useState(user?.rollNumber || '');
-
   const [isSaving, setIsSaving] = useState(false);
+
+  // Data Management confirmation modal state
+  const [confirmAction, setConfirmAction] = useState<ResetActionType>(null);
+  const [isResetting, setIsResetting] = useState(false);
 
   const handleSave = async () => {
     if (user) {
       setIsSaving(true);
       try {
-        // Update Firestore first
         await firestoreService.updateUserDocument(user.uid, {
           fullName,
           rollNumber,
         });
-        // Then update localStorage
         const updatedUser = {
           ...user,
           fullName,
@@ -61,10 +75,107 @@ export const ProfileScreen: React.FC = () => {
     navigate('/settings');
   };
 
+  const clearTimetableAndSubjects = () => {
+    storage.setTimetableV2({});
+    storage.setSubjectsV2([]);
+    const currentSettings = storage.getSettingsV2();
+    storage.setSettingsV2({
+      ...currentSettings,
+      days: {
+        Mon: { day: 'Mon', totalPeriods: 0 },
+        Tue: { day: 'Tue', totalPeriods: 0 },
+        Wed: { day: 'Wed', totalPeriods: 0 },
+        Thu: { day: 'Thu', totalPeriods: 0 },
+        Fri: { day: 'Fri', totalPeriods: 0 },
+        Sat: { day: 'Sat', totalPeriods: 0 },
+        Sun: { day: 'Sun', totalPeriods: 0 },
+      },
+    });
+  };
+
+  const clearAttendanceRecords = () => {
+    // Clear attendance records from storage (adjust key if custom in storage.ts)
+    if (typeof (storage as any).clearAttendance === 'function') {
+      (storage as any).clearAttendance();
+    } else if (typeof (storage as any).setAttendance === 'function') {
+      (storage as any).setAttendance([]);
+    } else {
+      localStorage.removeItem('attendance_records');
+      localStorage.removeItem('attendly_attendance');
+    }
+
+    // Clear manual baseline if present
+    const currentSettings = storage.getSettingsV2();
+    if (currentSettings.attendanceBaseline) {
+      storage.setSettingsV2({
+        ...currentSettings,
+        attendanceBaseline: undefined,
+      });
+    }
+  };
+
+  const handleConfirmReset = async () => {
+    if (!confirmAction) return;
+    setIsResetting(true);
+
+    try {
+      if (confirmAction === 'timetable') {
+        clearTimetableAndSubjects();
+        // Optional: if you have a Firestore clear helper, call it here:
+        // if (user?.uid) await firestoreService.clearTimetableData(user.uid);
+        toast.success('Timetable and subjects cleared!');
+      } else if (confirmAction === 'attendance') {
+        clearAttendanceRecords();
+        // Optional: if (user?.uid) await firestoreService.clearAttendanceData(user.uid);
+        toast.success('All attendance records have been reset!');
+      } else if (confirmAction === 'all') {
+        clearTimetableAndSubjects();
+        clearAttendanceRecords();
+        toast.success('All app data has been deleted!');
+      }
+    } catch (error) {
+      console.error('Failed to reset data:', error);
+      toast.error('Failed to reset data. Please try again.');
+    } finally {
+      setIsResetting(false);
+      setConfirmAction(null);
+    }
+  };
+
+  const getModalCopy = () => {
+    switch (confirmAction) {
+      case 'timetable':
+        return {
+          title: 'Clear Timetable & Subjects?',
+          description:
+            'This will remove your saved weekly schedule, subjects, and period counts so you can scan or set up a new timetable. Your attendance logs will remain.',
+          confirmLabel: 'Clear Timetable',
+        };
+      case 'attendance':
+        return {
+          title: 'Reset All Attendance Data?',
+          description:
+            'This will permanently delete all your marked attendance records and reset your percentages to 0%. Your timetable and subjects will remain.',
+          confirmLabel: 'Reset Attendance',
+        };
+      case 'all':
+        return {
+          title: 'Delete All App Data?',
+          description:
+            'This will wipe your timetable, subjects, period configuration, and all attendance history. Your login account will remain active.',
+          confirmLabel: 'Delete Everything',
+        };
+      default:
+        return { title: '', description: '', confirmLabel: '' };
+    }
+  };
+
+  const modalCopy = getModalCopy();
+
   return (
     <div className="min-h-screen bg-bg-secondary pb-20">
       <AppBar title="Profile" showProfile={false} />
-      
+
       <div className="max-w-md mx-auto p-4 flex flex-col min-h-[calc(100vh-140px)]">
         {/* Compact Profile Header */}
         <div className="flex items-center gap-4 py-4">
@@ -99,7 +210,7 @@ export const ProfileScreen: React.FC = () => {
         </div>
 
         {/* Info List */}
-        <div className="mt-6 bg-bg-primary rounded-lg overflow-hidden">
+        <div className="mt-6 bg-bg-primary rounded-lg overflow-hidden border border-border/50">
           <div className="flex items-center gap-4 px-4 py-3.5 border-b border-border">
             <UserIcon className="w-5 h-5 text-text-muted flex-shrink-0" />
             <div className="flex-1 min-w-0">
@@ -109,7 +220,7 @@ export const ProfileScreen: React.FC = () => {
               </p>
             </div>
           </div>
-          
+
           <div className="flex items-center gap-4 px-4 py-3.5 border-b border-border">
             <Hash className="w-5 h-5 text-text-muted flex-shrink-0" />
             <div className="flex-1 min-w-0">
@@ -119,7 +230,7 @@ export const ProfileScreen: React.FC = () => {
               </p>
             </div>
           </div>
-          
+
           <div className="flex items-center gap-4 px-4 py-3.5">
             <Mail className="w-5 h-5 text-text-muted flex-shrink-0" />
             <div className="flex-1 min-w-0">
@@ -136,7 +247,7 @@ export const ProfileScreen: React.FC = () => {
           <p className="text-xs font-medium text-text-muted uppercase tracking-wide mb-2 px-1">
             Account
           </p>
-          <div className="bg-bg-primary rounded-lg overflow-hidden">
+          <div className="bg-bg-primary rounded-lg overflow-hidden border border-border/50">
             <button
               onClick={handleOpenSettings}
               className="w-full flex items-center gap-4 px-4 py-3.5 hover:bg-bg-muted transition-colors"
@@ -148,6 +259,53 @@ export const ProfileScreen: React.FC = () => {
               <ChevronRight className="w-4 h-4 text-text-muted" />
             </button>
           </div>
+        </div>
+
+        {/* Data Management Section */}
+        <div className="mt-6">
+          <p className="text-xs font-medium text-text-muted uppercase tracking-wide mb-2 px-1">
+            Data Management
+          </p>
+          <div className="bg-bg-primary rounded-lg overflow-hidden border border-border/50">
+            <button
+              onClick={() => setConfirmAction('timetable')}
+              className="w-full flex items-center gap-4 px-4 py-3.5 border-b border-border hover:bg-bg-muted transition-colors"
+            >
+              <Trash2 className="w-5 h-5 text-text-muted flex-shrink-0" />
+              <div className="flex-1 text-left">
+                <p className="text-sm font-medium text-text-primary">
+                  Clear Timetable &amp; Subjects
+                </p>
+                <p className="text-xs text-text-muted">
+                  Remove schedule &amp; subjects to re-scan or start fresh
+                </p>
+              </div>
+              <ChevronRight className="w-4 h-4 text-text-muted flex-shrink-0" />
+            </button>
+
+            <button
+              onClick={() => setConfirmAction('attendance')}
+              className="w-full flex items-center gap-4 px-4 py-3.5 hover:bg-bg-muted transition-colors"
+            >
+              <RotateCcw className="w-5 h-5 text-text-muted flex-shrink-0" />
+              <div className="flex-1 text-left">
+                <p className="text-sm font-medium text-text-primary">
+                  Reset All Attendance Data
+                </p>
+                <p className="text-xs text-text-muted">
+                  Clear daily attendance history &amp; reset counts
+                </p>
+              </div>
+              <ChevronRight className="w-4 h-4 text-text-muted flex-shrink-0" />
+            </button>
+          </div>
+
+          <button
+            onClick={() => setConfirmAction('all')}
+            className="w-full mt-3 py-2.5 px-4 rounded-lg border border-danger/30 bg-danger/5 text-danger text-sm font-medium hover:bg-danger/10 transition-colors"
+          >
+            Delete All App Data
+          </button>
         </div>
 
         {/* Spacer */}
@@ -207,12 +365,46 @@ export const ProfileScreen: React.FC = () => {
                 }}
                 variant="secondary"
                 fullWidth
+                disabled={isSaving}
               >
                 Cancel
               </Button>
-              <Button onClick={handleSave} variant="primary" fullWidth>
-                Save
+              <Button onClick={handleSave} variant="primary" fullWidth disabled={isSaving}>
+                {isSaving ? 'Saving...' : 'Save'}
               </Button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Confirmation Dialog for Data Deletion */}
+      {confirmAction && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="w-full max-w-sm bg-bg-primary rounded-2xl p-6 border border-border shadow-xl space-y-4">
+            <div className="w-12 h-12 rounded-full bg-danger/10 flex items-center justify-center text-danger mx-auto">
+              <AlertTriangle className="w-6 h-6" />
+            </div>
+            <div className="text-center space-y-1.5">
+              <h3 className="text-lg font-semibold text-text-primary">{modalCopy.title}</h3>
+              <p className="text-sm text-text-muted">{modalCopy.description}</p>
+            </div>
+
+            <div className="flex gap-3 pt-2">
+              <Button
+                variant="secondary"
+                fullWidth
+                onClick={() => setConfirmAction(null)}
+                disabled={isResetting}
+              >
+                Cancel
+              </Button>
+              <button
+                onClick={handleConfirmReset}
+                disabled={isResetting}
+                className="flex-1 py-2.5 px-4 rounded-xl bg-danger text-white text-sm font-medium hover:opacity-90 transition-opacity disabled:opacity-50"
+              >
+                {isResetting ? 'Clearing...' : modalCopy.confirmLabel}
+              </button>
             </div>
           </div>
         </div>

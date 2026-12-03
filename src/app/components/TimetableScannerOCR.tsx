@@ -1,6 +1,6 @@
 /**
- * TimetableScannerOCR
- * Processes timetable images locally using PaddleOCR and opens the editable preview.
+- TimetableScannerOCR
+- Processes timetable images locally using PaddleOCR and opens the editable preview.
  */
 
 import React, { useState, useRef, useCallback } from 'react';
@@ -12,6 +12,7 @@ import {
   RotateCcw,
   ImageIcon,
   AlertCircle,
+  RefreshCw,
 } from 'lucide-react';
 import { Button } from './Button';
 import { toast } from 'sonner';
@@ -79,7 +80,6 @@ export const TimetableScannerOCR: React.FC<TimetableScannerOCRProps> = ({
       setStage('idle');
       setErrorMessage(null);
       setParsedData(null);
-      
     };
 
     reader.onerror = () => {
@@ -121,22 +121,8 @@ export const TimetableScannerOCR: React.FC<TimetableScannerOCRProps> = ({
 
     try {
       const ocrResult = await recognizeTimetableImage(selectedFile);
-
-      console.log('[PaddleOCR] Recognition result:', {
-        image: ocrResult.image,
-        metrics: ocrResult.metrics,
-        runtime: ocrResult.runtime,
-        recognizedItems: ocrResult.items,
-      });
-
-
-const imageData = await getImageData(selectedFile);
-
-
-
-const editableData = reconstructTimetable(ocrResult, imageData);
-
-      console.log('[PaddleOCR] Reconstructed editable timetable:', editableData);
+      const imageData = await getImageData(selectedFile);
+      const editableData = reconstructTimetable(ocrResult, imageData);
 
       setParsedData(editableData);
       setStage('preview');
@@ -176,7 +162,6 @@ const editableData = reconstructTimetable(ocrResult, imageData);
     setImagePreview(null);
     setSelectedFile(null);
     setStage('idle');
-    
     setErrorMessage(null);
     setParsedData(null);
 
@@ -200,14 +185,14 @@ const editableData = reconstructTimetable(ocrResult, imageData);
 
   return (
     <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
-      <div className="bg-bg-primary rounded-xl max-w-md w-full max-h-[90vh] overflow-y-auto">
+      <div className="bg-bg-primary rounded-xl max-w-md w-full max-h-[90vh] overflow-y-auto shadow-xl">
         <div className="flex items-center justify-between p-4 border-b border-border">
           <h2 className="text-lg font-semibold text-text-primary">
-            Scan Timetable (PaddleOCR)
+            Scan Timetable 
           </h2>
           <button
             onClick={onClose}
-            className="p-2 hover:bg-bg-muted rounded-lg"
+            className="p-2 hover:bg-bg-muted rounded-lg transition-colors"
             disabled={isProcessing}
           >
             <X className="w-5 h-5 text-text-muted" />
@@ -219,7 +204,7 @@ const editableData = reconstructTimetable(ocrResult, imageData);
             <div
               onDrop={handleDrop}
               onDragOver={handleDragOver}
-              className="border-2 border-dashed border-border rounded-xl p-8 text-center hover:border-text-muted transition-colors cursor-pointer"
+              className="border-2 border-dashed border-border rounded-xl p-8 text-center hover:border-text-muted transition-colors cursor-pointer bg-bg-muted/30"
               onClick={() => fileInputRef.current?.click()}
             >
               <Upload className="w-12 h-12 mx-auto mb-3 text-text-muted" />
@@ -230,24 +215,25 @@ const editableData = reconstructTimetable(ocrResult, imageData);
               </p>
             </div>
           ) : (
-            <div className="space-y-4">
-              <div className="relative rounded-xl overflow-hidden border border-border">
+            <div className="space-y-3">
+              <div className="relative rounded-xl overflow-hidden border border-border bg-bg-secondary p-2">
                 <img
                   src={imagePreview}
                   alt="Timetable preview"
-                  className="w-full h-auto max-h-64 object-contain bg-bg-secondary"
+                  className="w-full h-auto max-h-56 object-contain rounded-lg mx-auto"
                 />
-                {!isProcessing && (
-                  <button
-                    onClick={handleClear}
-                    className="absolute top-2 right-2 p-2 bg-bg-primary/80 hover:bg-bg-primary rounded-lg"
-                  >
-                    <X className="w-4 h-4 text-text-primary" />
-                  </button>
-                )}
               </div>
 
-              
+              {!isProcessing && (
+                <div className="flex justify-end">
+                  <button
+                    onClick={() => fileInputRef.current?.click()}
+                    className="text-xs text-accent font-medium hover:underline flex items-center gap-1"
+                  >
+                    <RefreshCw className="w-3 h-3" /> Change Photo
+                  </button>
+                </div>
+              )}
 
               {stage === 'error' && errorMessage && (
                 <div className="bg-danger/10 border border-danger/20 rounded-lg p-3 space-y-3">
@@ -315,7 +301,7 @@ const editableData = reconstructTimetable(ocrResult, imageData);
             )}
           </div>
 
-          <div className="bg-bg-muted rounded-lg p-3">
+          <div className="bg-bg-muted/50 rounded-lg p-3">
             <p className="text-xs font-medium text-text-secondary mb-1">
               Tips for better results:
             </p>
