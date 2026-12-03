@@ -260,7 +260,51 @@ export const firestoreService = {
 
     await Promise.all(promises);
   },
+    // Delete attendance records and attendance baseline
+  async deleteAttendanceData(uid: string): Promise<void> {
+    const batch = writeBatch(db);
 
+    const attendanceRef = doc(db, 'users', uid, 'data', 'attendance');
+    const settingsRef = doc(db, 'users', uid, 'data', 'settings');
+
+    const settings = await this.getSettings(uid);
+
+    batch.delete(attendanceRef);
+
+    // Rebuild settings without attendanceBaseline
+    batch.set(settingsRef, {
+      periodDurationMinutes: settings.periodDurationMinutes,
+      days: settings.days,
+      updatedAt: new Date().toISOString(),
+    });
+
+    await batch.commit();
+  },
+
+  // Delete timetable and subjects, and reset day configurations
+  async deleteTimetableData(uid: string): Promise<void> {
+    const batch = writeBatch(db);
+
+    const subjectsRef = doc(db, 'users', uid, 'data', 'subjects');
+    const timetableRef = doc(db, 'users', uid, 'data', 'timetable');
+    const settingsRef = doc(db, 'users', uid, 'data', 'settings');
+
+    const settings = await this.getSettings(uid);
+
+    batch.delete(subjectsRef);
+    batch.delete(timetableRef);
+
+    batch.set(settingsRef, {
+      periodDurationMinutes: settings.periodDurationMinutes,
+      days: DEFAULT_DAY_CONFIGS,
+      ...(settings.attendanceBaseline !== undefined
+        ? { attendanceBaseline: settings.attendanceBaseline }
+        : {}),
+      updatedAt: new Date().toISOString(),
+    });
+
+    await batch.commit();
+  },
   // Delete all user data
   async deleteAllData(uid: string): Promise<void> {
     const batch = writeBatch(db);

@@ -51,7 +51,6 @@ export const TimetableScannerOCR: React.FC<TimetableScannerOCRProps> = ({
   const [stage, setStage] = useState<ProcessingStage>('idle');
   const [imagePreview, setImagePreview] = useState<string | null>(null);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
-  const [statusText, setStatusText] = useState('');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [parsedData, setParsedData] = useState<EditableTimetableData | null>(null);
 
@@ -80,7 +79,7 @@ export const TimetableScannerOCR: React.FC<TimetableScannerOCRProps> = ({
       setStage('idle');
       setErrorMessage(null);
       setParsedData(null);
-      setStatusText('');
+      
     };
 
     reader.onerror = () => {
@@ -118,7 +117,6 @@ export const TimetableScannerOCR: React.FC<TimetableScannerOCRProps> = ({
     }
 
     setStage('processing');
-    setStatusText('Loading PaddleOCR and recognizing timetable text...');
     setErrorMessage(null);
 
     try {
@@ -131,11 +129,10 @@ export const TimetableScannerOCR: React.FC<TimetableScannerOCRProps> = ({
         recognizedItems: ocrResult.items,
       });
 
-      setStatusText('Preparing image data for reconstruction...');
 
 const imageData = await getImageData(selectedFile);
 
-setStatusText('Reconstructing timetable rows and periods...');
+
 
 const editableData = reconstructTimetable(ocrResult, imageData);
 
@@ -179,7 +176,7 @@ const editableData = reconstructTimetable(ocrResult, imageData);
     setImagePreview(null);
     setSelectedFile(null);
     setStage('idle');
-    setStatusText('');
+    
     setErrorMessage(null);
     setParsedData(null);
 
@@ -250,12 +247,7 @@ const editableData = reconstructTimetable(ocrResult, imageData);
                 )}
               </div>
 
-              {isProcessing && (
-                <div className="flex items-center gap-3 rounded-lg bg-bg-muted p-3">
-                  <Loader2 className="w-5 h-5 text-accent animate-spin flex-shrink-0" />
-                  <span className="text-sm text-text-secondary">{statusText}</span>
-                </div>
-              )}
+              
 
               {stage === 'error' && errorMessage && (
                 <div className="bg-danger/10 border border-danger/20 rounded-lg p-3 space-y-3">
