@@ -155,7 +155,9 @@ export const getDayName = (date: Date): string => {
 };
 
 /**
- * Calculate attendance statistics per subject
+ * Calculate attendance statistics per subject.
+ * In subject-wise baseline mode, starts with saved subject counts
+ * and only includes daily records after the common cutoff date.
  */
 export interface SubjectAttendanceStats {
   subjectId: string;
@@ -171,24 +173,41 @@ export const calculateSubjectWiseAttendance = (
   attendanceRecords: DailyAttendance[],
   timetable: TimetableV2,
   subjects: SubjectV2[],
-  settings: { days: Record<DayId, { totalPeriods: number }> }
+  settings: { days: Record<DayId, { totalPeriods: number }> },
+  baseline?: AttendanceBaseline
 ): SubjectAttendanceStats[] => {
-  const subjectStatsMap = new Map<string, { total: number; present: number; absent: number }>();
-  
-  subjects.forEach(subject => {
-    subjectStatsMap.set(subject.id, { total: 0, present: 0, absent: 0 });
+  const subjectStatsMap = new Map<
+    string,
+    { total: number; present: number; absent: number }
+  >();
+
+  subjects.forEach((subject) => {
+    const subjectBaseline = baseline?.subjects?.[subject.id];
+
+    const total = subjectBaseline?.totalClasses ?? 0;
+    const present = subjectBaseline?.attendedClasses ?? 0;
+
+    subjectStatsMap.set(subject.id, {
+      total,
+      present,
+      absent: total - present,
+    });
   });
 
-  attendanceRecords.forEach(record => {
+  // Use the same cutoff date as the overall baseline.
+  const filteredRecords = baseline?.upToDate
+    ? attendanceRecords.filter((record) => record.date > baseline.upToDate)
+    : attendanceRecords;
+
+  filteredRecords.forEach((record) => {
     if (record.isHoliday) return;
 
     const [year, month, day] = record.date.split('-').map(Number);
     const date = new Date(year, month - 1, day);
     const dayId = getDayIdFromDate(date);
-    
-    const dayConfig = settings.days[dayId];
-    const totalPeriodsForDay = dayConfig?.totalPeriods || 0;
-    
+
+    const totalPeriodsForDay = settings.days[dayId]?.totalPeriods || 0;
+
     if (totalPeriodsForDay === 0) return;
 
     const slots = buildOccupiedSlotsForDay({
@@ -199,50 +218,55 @@ export const calculateSubjectWiseAttendance = (
     });
 
     const periodToSubject = new Map<number, string>();
-    slots.forEach(slot => {
+
+    slots.forEach((slot) => {
       periodToSubject.set(slot.periodIndex, slot.subjectId);
     });
 
     Object.entries(record.periods).forEach(([periodId, status]) => {
       const match = periodId.match(/P(\d+)$/);
       if (!match) return;
-      
+
       const periodIndex = parseInt(match[1], 10);
       const subjectId = periodToSubject.get(periodIndex);
-      
+
       if (!subjectId) return;
-      
+
       const stats = subjectStatsMap.get(subjectId);
-      if (stats) {
-        stats.total++;
-        if (status === 'present') {
-          stats.present++;
-        } else {
-          stats.absent++;
-        }
+      if (!stats) return;
+
+      stats.total++;
+
+      if (status === 'present') {
+        stats.present++;
+      } else {
+        stats.absent++;
       }
     });
   });
 
-  const subjectMap = new Map(subjects.map(s => [s.id, s]));
+  const subjectMap = new Map(subjects.map((subject) => [subject.id, subject]));
   const result: SubjectAttendanceStats[] = [];
 
   subjectStatsMap.forEach((stats, subjectId) => {
     const subject = subjectMap.get(subjectId);
-    if (subject && stats.total > 0) {
-      result.push({
-        subjectId,
-        subjectName: subject.name,
-        subjectType: subject.type,
-        totalPeriods: stats.total,
-        presentPeriods: stats.present,
-        absentPeriods: stats.absent,
-        attendancePercentage: Math.round((stats.present / stats.total) * 100),
-      });
-    }
+    if (!subject || stats.total === 0) return;
+
+    result.push({
+      subjectId,
+      subjectName: subject.name,
+      subjectType: subject.type,
+      totalPeriods: stats.total,
+      presentPeriods: stats.present,
+      absentPeriods: stats.absent,
+      attendancePercentage: Math.round(
+        (stats.present / stats.total) * 100
+      ),
+    });
   });
 
   result.sort((a, b) => a.subjectName.localeCompare(b.subjectName));
+
   return result;
 };
 

@@ -11,18 +11,15 @@ import {
   SubjectType,
   DayConfig,
   AttendanceBaseline,
+  SubjectAttendanceBaseline,
   DailyAttendance,
   TimetableV2,
 } from '@/types';
+import { calculateSubjectWiseAttendance } from '@/utils/attendance';
 import { Plus, Trash2, Minus, X, AlertTriangle, Edit3, Check } from 'lucide-react';
 import { toast } from 'sonner';
 
 type SettingsTab = 'periods' | 'subjects' | 'attendance';
-
-interface SubjectWithBaseline extends SubjectV2 {
-  baselineTotal?: number;
-  baselineAttended?: number;
-}
 
 const DAY_LABELS: Array<{ id: DayId; label: string; short: string }> = [
   { id: 'Mon', label: 'Monday', short: 'Mon' },
@@ -39,7 +36,7 @@ export const SettingsScreen: React.FC = () => {
 
   // Saved data (source of truth)
   const [savedSettings, setSavedSettings] = useState<AppSettingsV2 | null>(null);
-  const [savedSubjects, setSavedSubjects] = useState<SubjectWithBaseline[]>([]);
+  const [savedSubjects, setSavedSubjects] = useState<SubjectV2[]>([]);
   const [attendanceRecords, setAttendanceRecords] = useState<DailyAttendance[]>([]);
   const [timetable, setTimetable] = useState<TimetableV2>({});
 
@@ -48,13 +45,17 @@ export const SettingsScreen: React.FC = () => {
   const [dayTotals, setDayTotals] = useState<Record<DayId, number>>({} as Record<DayId, number>);
   const [hasUnsavedPeriodChanges, setHasUnsavedPeriodChanges] = useState(false);
 
-  // Subject editing modal (includes individual subject attendance adjustment)
-  const [editingSubject, setEditingSubject] = useState<SubjectWithBaseline | null>(null);
+  // Subject editing modal: subject details only
+  const [editingSubject, setEditingSubject] = useState<SubjectV2 | null>(null);
   const [isAddingSubject, setIsAddingSubject] = useState(false);
   const [subjectName, setSubjectName] = useState('');
   const [subjectType, setSubjectType] = useState<SubjectType>('theory');
-  const [subjectAttended, setSubjectAttended] = useState('');
-  const [subjectTotal, setSubjectTotal] = useState('');
+
+  // Optional subject-wise attendance breakdown
+  const [subjectBaselineDraft, setSubjectBaselineDraft] = useState<
+    Record<string, SubjectAttendanceBaseline>
+  >({});
+  const [showSubjectBreakdown, setShowSubjectBreakdown] = useState(false);
 
   // Overall Attendance baseline editing
   const [baselineTotalClasses, setBaselineTotalClasses] = useState('');
@@ -78,9 +79,14 @@ export const SettingsScreen: React.FC = () => {
       setBaselineTotalClasses(loaded.attendanceBaseline.totalClasses.toString());
       setBaselineAttendedClasses(loaded.attendanceBaseline.attendedClasses.toString());
       setBaselineUpToDate(loaded.attendanceBaseline.upToDate);
+      setSubjectBaselineDraft(loaded.attendanceBaseline.subjects ?? {});
+      setShowSubjectBreakdown(
+        !!loaded.attendanceBaseline.subjects &&
+        Object.keys(loaded.attendanceBaseline.subjects).length > 0
+      );
     }
 
-    setSavedSubjects(storage.getSubjectsV2() as SubjectWithBaseline[]);
+    setSavedSubjects(storage.getSubjectsV2());
     setAttendanceRecords(storage.getAttendance());
     setTimetable(storage.getTimetableV2());
   }, []);
@@ -97,52 +103,37 @@ export const SettingsScreen: React.FC = () => {
     setHasUnsavedPeriodChanges(durationChanged || totalsChanged);
   }, [periodDuration, dayTotals, savedSettings]);
 
-  // Compute recorded attendance per subject from daily logs + baseline
+  // Use the shared attendance calculation for consistent Dashboard and Settings results.
   const subjectStatsMap = useMemo(() => {
-    const stats = new Map<string, { attended: number; total: number; percentage: number }>();
+    if (!savedSettings) {
+      return new Map<string, { attended: number; total: number; percentage: number }>();
+    }
 
-    savedSubjects.forEach((sub) => {
-      let recordedAttended = 0;
-      let recordedTotal = 0;
+    const calculated = calculateSubjectWiseAttendance(
+      attendanceRecords,
+      timetable,
+      savedSubjects,
+      savedSettings,
+      savedSettings.attendanceBaseline
+    );
 
-      attendanceRecords.forEach((record) => {
-        if (record.isHoliday) return;
-        Object.entries(record.periods).forEach(([periodKey, status]) => {
-          // Period keys follow `${date}-${dayId}-P${periodIndex}`
-          const parts = periodKey.split('-');
-          const dayId = parts[parts.length - 2] as DayId;
-          const periodStr = parts[parts.length - 1];
-          const periodNum = parseInt(periodStr?.replace('P', '') || '0', 10);
+    return new Map(
+      calculated.map((stat) => [
+        stat.subjectId,
+        {
+          attended: stat.presentPeriods,
+          total: stat.totalPeriods,
+          percentage: stat.attendancePercentage,
+        },
+      ])
+    );
+  }, [savedSubjects, attendanceRecords, timetable, savedSettings]);
+  const hasSubjectWiseBaseline =
+    !!savedSettings?.attendanceBaseline?.subjects &&
+    Object.keys(savedSettings.attendanceBaseline.subjects).length > 0;
 
-          const dayEntries = timetable[dayId] || [];
-          const matchingEntry = dayEntries.find(
-            (e) =>
-              e.subjectId === sub.id &&
-              periodNum >= e.startPeriod &&
-              periodNum <= e.startPeriod + e.duration - 1
-          );
-
-          if (matchingEntry) {
-            recordedTotal += 1;
-            if (status === 'present') {
-              recordedAttended += 1;
-            }
-          }
-        });
-      });
-
-      const baseAttended = sub.baselineAttended ?? 0;
-      const baseTotal = sub.baselineTotal ?? 0;
-      const total = recordedTotal + baseTotal;
-      const attended = recordedAttended + baseAttended;
-      const percentage = total > 0 ? Math.round((attended / total) * 100) : 0;
-
-      stats.set(sub.id, { attended, total, percentage });
-    });
-
-    return stats;
-  }, [savedSubjects, attendanceRecords, timetable]);
-
+  const hasOverallOnlyBaseline =
+    !!savedSettings?.attendanceBaseline && !hasSubjectWiseBaseline;
   const handleDayPeriodChange = (dayId: DayId, delta: number) => {
     setDayTotals((prev) => ({
       ...prev,
@@ -168,12 +159,10 @@ export const SettingsScreen: React.FC = () => {
     toast.success('Period settings saved!');
   };
 
-  const handleOpenEditSubject = (subject: SubjectWithBaseline) => {
+    const handleOpenEditSubject = (subject: SubjectV2) => {
     setEditingSubject(subject);
     setSubjectName(subject.name);
     setSubjectType(subject.type);
-    setSubjectAttended((subject.baselineAttended ?? 0).toString());
-    setSubjectTotal((subject.baselineTotal ?? 0).toString());
     setIsAddingSubject(false);
   };
 
@@ -181,8 +170,6 @@ export const SettingsScreen: React.FC = () => {
     setEditingSubject(null);
     setSubjectName('');
     setSubjectType('theory');
-    setSubjectAttended('0');
-    setSubjectTotal('0');
     setIsAddingSubject(true);
   };
 
@@ -191,8 +178,6 @@ export const SettingsScreen: React.FC = () => {
     setIsAddingSubject(false);
     setSubjectName('');
     setSubjectType('theory');
-    setSubjectAttended('');
-    setSubjectTotal('');
   };
 
   const handleSaveSubject = () => {
@@ -201,41 +186,48 @@ export const SettingsScreen: React.FC = () => {
       return;
     }
 
-    const parsedAttended = Math.max(0, parseInt(subjectAttended || '0', 10) || 0);
-    const parsedTotal = Math.max(0, parseInt(subjectTotal || '0', 10) || 0);
-
-    if (parsedAttended > parsedTotal) {
-      toast.error('Prior attended classes cannot exceed prior total classes');
-      return;
-    }
-
     if (isAddingSubject) {
-      const newSubject: SubjectWithBaseline = {
+      const newSubject: SubjectV2 = {
         id: `subject-${Date.now()}`,
         name: subjectName.trim(),
         type: subjectType,
-        baselineAttended: parsedAttended,
-        baselineTotal: parsedTotal,
       };
+
       const updated = [...savedSubjects, newSubject];
       storage.setSubjectsV2(updated);
       setSavedSubjects(updated);
+
+      // Keep an active subject-wise baseline aligned with the subject list.
+      if (savedSettings?.attendanceBaseline?.subjects) {
+        const updatedBaseline = {
+          ...savedSettings.attendanceBaseline,
+          subjects: {
+            ...savedSettings.attendanceBaseline.subjects,
+            [newSubject.id]: { totalClasses: 0, attendedClasses: 0 },
+          },
+        };
+
+        const updatedSettings = {
+          ...savedSettings,
+          attendanceBaseline: updatedBaseline,
+        };
+
+        storage.setSettingsV2(updatedSettings);
+        setSavedSettings(updatedSettings);
+        setSubjectBaselineDraft(updatedBaseline.subjects);
+      }
+
       toast.success('Subject added!');
     } else if (editingSubject) {
-      const updated = savedSubjects.map((s) =>
-        s.id === editingSubject.id
-          ? {
-              ...s,
-              name: subjectName.trim(),
-              type: subjectType,
-              baselineAttended: parsedAttended,
-              baselineTotal: parsedTotal,
-            }
-          : s
+      const updated = savedSubjects.map((subject) =>
+        subject.id === editingSubject.id
+          ? { ...subject, name: subjectName.trim(), type: subjectType }
+          : subject
       );
+
       storage.setSubjectsV2(updated);
       setSavedSubjects(updated);
-      toast.success('Subject & attendance updated!');
+      toast.success('Subject updated!');
     }
 
     handleCloseSubjectModal();
@@ -244,30 +236,81 @@ export const SettingsScreen: React.FC = () => {
   const handleDeleteSubject = () => {
     if (!editingSubject) return;
 
-    const updated = savedSubjects.filter((s) => s.id !== editingSubject.id);
+    const updated = savedSubjects.filter(
+      (subject) => subject.id !== editingSubject.id
+    );
+
     storage.setSubjectsV2(updated);
     setSavedSubjects(updated);
+
+    const currentBaseline = savedSettings?.attendanceBaseline;
+
+    if (currentBaseline?.subjects) {
+      const remainingBaselines = { ...currentBaseline.subjects };
+      delete remainingBaselines[editingSubject.id];
+
+      const remainingEntries = Object.values(remainingBaselines);
+
+      // When other subject baselines remain, recalculate the aggregate
+      // so it continues to equal the sum of the subject breakdown.
+      const updatedBaseline: AttendanceBaseline =
+        remainingEntries.length > 0
+          ? {
+              ...currentBaseline,
+              totalClasses: remainingEntries.reduce(
+                (sum, item) => sum + item.totalClasses,
+                0
+              ),
+              attendedClasses: remainingEntries.reduce(
+                (sum, item) => sum + item.attendedClasses,
+                0
+              ),
+              subjects: remainingBaselines,
+            }
+          : {
+              totalClasses: currentBaseline.totalClasses,
+              attendedClasses: currentBaseline.attendedClasses,
+              upToDate: currentBaseline.upToDate,
+            };
+
+      const updatedSettings = {
+        ...savedSettings!,
+        attendanceBaseline: updatedBaseline,
+      };
+
+      storage.setSettingsV2(updatedSettings);
+      setSavedSettings(updatedSettings);
+      setBaselineTotalClasses(updatedBaseline.totalClasses.toString());
+      setBaselineAttendedClasses(updatedBaseline.attendedClasses.toString());
+      setSubjectBaselineDraft(remainingBaselines);
+      setShowSubjectBreakdown(remainingEntries.length > 0);
+    }
+
     toast.success('Subject deleted!');
     handleCloseSubjectModal();
   };
 
+
   // Baseline handlers
   const handleSaveBaseline = () => {
-    const total = parseInt(baselineTotalClasses, 10);
-    const attended = parseInt(baselineAttendedClasses, 10);
+    const total = Number(baselineTotalClasses);
+    const attended = Number(baselineAttendedClasses);
 
-    if (isNaN(total) || total < 0) {
+    if (!baselineTotalClasses.trim() || !Number.isInteger(total) || total < 0) {
       toast.error('Please enter a valid total classes number');
       return;
     }
-    if (isNaN(attended) || attended < 0) {
+
+    if (!baselineAttendedClasses.trim() || !Number.isInteger(attended) || attended < 0) {
       toast.error('Please enter a valid attended classes number');
       return;
     }
+
     if (attended > total) {
       toast.error('Attended classes cannot be more than total classes');
       return;
     }
+
     if (!baselineUpToDate) {
       toast.error('Please select an "up to" date');
       return;
@@ -275,16 +318,74 @@ export const SettingsScreen: React.FC = () => {
 
     const today = new Date();
     today.setHours(0, 0, 0, 0);
-    const selectedDate = new Date(baselineUpToDate);
+    const selectedDate = new Date(`${baselineUpToDate}T00:00:00`);
+
     if (selectedDate > today) {
       toast.error('Date cannot be in the future');
       return;
+    }
+
+    let subjectBreakdown: Record<string, SubjectAttendanceBaseline> | undefined;
+
+    if (showSubjectBreakdown) {
+      subjectBreakdown = {};
+
+      savedSubjects.forEach((subject) => {
+        subjectBreakdown![subject.id] = subjectBaselineDraft[subject.id] ?? {
+          totalClasses: 0,
+          attendedClasses: 0,
+        };
+      });
+
+      const subjectTotal = Object.values(subjectBreakdown).reduce(
+        (sum, item) => sum + item.totalClasses,
+        0
+      );
+
+      const subjectAttended = Object.values(subjectBreakdown).reduce(
+        (sum, item) => sum + item.attendedClasses,
+        0
+      );
+
+      for (const subject of savedSubjects) {
+        const item = subjectBreakdown[subject.id];
+
+        if (
+          !Number.isInteger(item.totalClasses) ||
+          !Number.isInteger(item.attendedClasses) ||
+          item.totalClasses < 0 ||
+          item.attendedClasses < 0
+        ) {
+          toast.error(`Enter valid attendance counts for ${subject.name}`);
+          return;
+        }
+
+        if (item.attendedClasses > item.totalClasses) {
+          toast.error(`${subject.name}: attended classes cannot exceed total classes`);
+          return;
+        }
+      }
+
+      if (subjectTotal !== total) {
+        toast.error(
+          `Subject total classes (${subjectTotal}) must equal overall total classes (${total})`
+        );
+        return;
+      }
+
+      if (subjectAttended !== attended) {
+        toast.error(
+          `Subject attended classes (${subjectAttended}) must equal overall attended classes (${attended})`
+        );
+        return;
+      }
     }
 
     const baseline: AttendanceBaseline = {
       totalClasses: total,
       attendedClasses: attended,
       upToDate: baselineUpToDate,
+      ...(subjectBreakdown ? { subjects: subjectBreakdown } : {}),
     };
 
     const newSettings: AppSettingsV2 = {
@@ -294,6 +395,7 @@ export const SettingsScreen: React.FC = () => {
 
     storage.setSettingsV2(newSettings);
     setSavedSettings(newSettings);
+    setSubjectBaselineDraft(subjectBreakdown ?? {});
     setIsEditingBaseline(false);
     toast.success('Attendance baseline saved!');
   };
@@ -311,31 +413,50 @@ export const SettingsScreen: React.FC = () => {
     setBaselineTotalClasses('');
     setBaselineAttendedClasses('');
     setBaselineUpToDate('');
+    setSubjectBaselineDraft({});
+    setShowSubjectBreakdown(false);
     setIsEditingBaseline(false);
     toast.success('Baseline cleared. Using period-wise attendance now.');
   };
 
   const handleStartEditBaseline = () => {
     if (savedSettings?.attendanceBaseline) {
-      setBaselineTotalClasses(savedSettings.attendanceBaseline.totalClasses.toString());
-      setBaselineAttendedClasses(savedSettings.attendanceBaseline.attendedClasses.toString());
-      setBaselineUpToDate(savedSettings.attendanceBaseline.upToDate);
+      const baseline = savedSettings.attendanceBaseline;
+
+      setBaselineTotalClasses(baseline.totalClasses.toString());
+      setBaselineAttendedClasses(baseline.attendedClasses.toString());
+      setBaselineUpToDate(baseline.upToDate);
+      setSubjectBaselineDraft(baseline.subjects ?? {});
+      setShowSubjectBreakdown(
+        !!baseline.subjects && Object.keys(baseline.subjects).length > 0
+      );
     }
+
     setIsEditingBaseline(true);
   };
 
   const handleCancelEditBaseline = () => {
     if (savedSettings?.attendanceBaseline) {
-      setBaselineTotalClasses(savedSettings.attendanceBaseline.totalClasses.toString());
-      setBaselineAttendedClasses(savedSettings.attendanceBaseline.attendedClasses.toString());
-      setBaselineUpToDate(savedSettings.attendanceBaseline.upToDate);
+      const baseline = savedSettings.attendanceBaseline;
+
+      setBaselineTotalClasses(baseline.totalClasses.toString());
+      setBaselineAttendedClasses(baseline.attendedClasses.toString());
+      setBaselineUpToDate(baseline.upToDate);
+      setSubjectBaselineDraft(baseline.subjects ?? {});
+      setShowSubjectBreakdown(
+        !!baseline.subjects && Object.keys(baseline.subjects).length > 0
+      );
     } else {
       setBaselineTotalClasses('');
       setBaselineAttendedClasses('');
       setBaselineUpToDate('');
+      setSubjectBaselineDraft({});
+      setShowSubjectBreakdown(false);
     }
+
     setIsEditingBaseline(false);
   };
+
 
   const getTodayDateString = () => {
     const today = new Date();
@@ -496,7 +617,7 @@ export const SettingsScreen: React.FC = () => {
           <div className="space-y-4">
             <div className="flex items-center justify-between px-1">
               <p className="text-xs font-medium text-text-muted uppercase tracking-wide">
-                Subject-Wise Attendance • {savedSubjects.length}
+                Subjects • {savedSubjects.length}
               </p>
             </div>
 
@@ -538,14 +659,16 @@ export const SettingsScreen: React.FC = () => {
                           </span>
                         </div>
                         <p className="text-xs text-text-muted mt-1">
-                          {stat.total > 0
+                          {hasOverallOnlyBaseline
+                            ? 'Subject-wise breakdown not configured'
+                            : stat.total > 0
                             ? `${stat.attended} / ${stat.total} classes attended`
                             : 'No classes recorded yet'}
                         </p>
                       </div>
 
                       <div className="flex items-center gap-3 flex-shrink-0">
-                        {stat.total > 0 && (
+                        {!hasOverallOnlyBaseline && stat.total > 0 && (
                           <span
                             className={`text-base font-bold ${
                               stat.percentage >= 75
@@ -577,25 +700,14 @@ export const SettingsScreen: React.FC = () => {
         {activeTab === 'attendance' && (
           <div className="space-y-4">
             {/* Warning Banner */}
-            <div className="bg-warning/10 border border-warning/30 rounded-lg p-4">
-              <div className="flex gap-3">
-                <AlertTriangle className="w-5 h-5 text-warning flex-shrink-0 mt-0.5" />
-                <div>
-                  <p className="text-sm font-medium text-warning mb-1">Important Notice</p>
-                  <p className="text-xs text-text-secondary">
-                    Using this overall baseline will override subject-wise breakdowns. To keep
-                    subject accuracy intact, edit individual subjects in the{' '}
-                    <button
-                      type="button"
-                      onClick={() => setActiveTab('subjects')}
-                      className="underline font-medium text-text-primary"
-                    >
-                      Subjects tab
-                    </button>
-                    .
-                  </p>
-                </div>
-              </div>
+            <div className="bg-accent/10 border border-accent/20 rounded-lg p-4">
+                <p className="text-sm font-medium text-text-primary mb-1">
+                  Attendance baseline
+                </p>
+                <p className="text-xs text-text-secondary">
+                  Enter your overall attendance first. You can optionally add subject-wise
+                  details below. If you add them, their totals must match the overall totals.
+                </p>
             </div>
 
             {/* Current Baseline Status or Edit Form */}
@@ -705,7 +817,116 @@ export const SettingsScreen: React.FC = () => {
                       Attendance records on or before this date will be ignored
                     </p>
                   </div>
+                  {savedSubjects.length > 0 && (
+  <div className="border border-border rounded-lg overflow-hidden">
+    <button
+      type="button"
+      onClick={() => setShowSubjectBreakdown((previous) => !previous)}
+      className="w-full flex items-center justify-between p-3 text-left hover:bg-bg-muted transition-colors"
+    >
+      <div>
+        <p className="text-sm font-medium text-text-primary">
+          Add subject-wise attendance details
+        </p>
+        <p className="text-xs text-text-muted mt-1">
+          Optional — enter historical counts for each subject
+        </p>
+      </div>
+      <span className="text-text-secondary text-lg">
+        {showSubjectBreakdown ? '−' : '+'}
+      </span>
+    </button>
 
+    {showSubjectBreakdown && (
+      <div className="p-3 border-t border-border space-y-4">
+        {savedSubjects.map((subject) => {
+          const value = subjectBaselineDraft[subject.id] ?? {
+            totalClasses: 0,
+            attendedClasses: 0,
+          };
+
+          return (
+            <div key={subject.id} className="space-y-2">
+              <p className="text-sm font-medium text-text-primary">
+                {subject.name}
+              </p>
+
+              <div className="grid grid-cols-2 gap-3">
+                <Input
+                  type="number"
+                  label="Total Classes"
+                  value={value.totalClasses.toString()}
+                  onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
+                    const next = e.target.value;
+                    setSubjectBaselineDraft((previous) => ({
+                      ...previous,
+                      [subject.id]: {
+                        ...(previous[subject.id] ?? {
+                          totalClasses: 0,
+                          attendedClasses: 0,
+                        }),
+                        totalClasses: next === '' ? 0 : Math.max(0, parseInt(next, 10) || 0),
+                      },
+                    }));
+                  }}
+                  min="0"
+                  fullWidth
+                />
+
+                <Input
+                  type="number"
+                  label="Attended Classes"
+                  value={value.attendedClasses.toString()}
+                  onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
+                    const next = e.target.value;
+                    setSubjectBaselineDraft((previous) => ({
+                      ...previous,
+                      [subject.id]: {
+                        ...(previous[subject.id] ?? {
+                          totalClasses: 0,
+                          attendedClasses: 0,
+                        }),
+                        attendedClasses: next === '' ? 0 : Math.max(0, parseInt(next, 10) || 0),
+                      },
+                    }));
+                  }}
+                  min="0"
+                  fullWidth
+                />
+              </div>
+            </div>
+          );
+        })}
+
+        <div className="bg-bg-muted rounded-lg p-3 space-y-2">
+          <div className="flex justify-between text-xs">
+            <span className="text-text-secondary">Subject total classes</span>
+            <span className="font-medium text-text-primary">
+              {Object.values(subjectBaselineDraft).reduce(
+                (sum, item) => sum + item.totalClasses,
+                0
+              )}
+              {' / '}
+              {baselineTotalClasses || 0}
+            </span>
+          </div>
+
+          <div className="flex justify-between text-xs">
+            <span className="text-text-secondary">Subject attended classes</span>
+            <span className="font-medium text-text-primary">
+              {Object.values(subjectBaselineDraft).reduce(
+                (sum, item) => sum + item.attendedClasses,
+                0
+              )}
+              {' / '}
+              {baselineAttendedClasses || 0}
+            </span>
+          </div>
+        </div>
+      </div>
+    )}
+  </div>
+)}
                   <div className="flex gap-3 pt-2">
                     {isEditingBaseline && savedSettings?.attendanceBaseline && (
                       <Button variant="secondary" fullWidth onClick={handleCancelEditBaseline}>
@@ -732,7 +953,10 @@ export const SettingsScreen: React.FC = () => {
                 </li>
                 <li className="flex gap-2">
                   <span className="text-accent">•</span>
-                  <span>Subject-wise breakdown will not be available</span>
+                  <span>
+                    Subject-wise attendance is available when you add the optional breakdown
+                    and its totals match the overall baseline.
+                  </span>
                 </li>
                 <li className="flex gap-2">
                   <span className="text-accent">•</span>
@@ -761,7 +985,7 @@ export const SettingsScreen: React.FC = () => {
           <div className="w-full max-w-md bg-bg-primary rounded-t-2xl p-6 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between mb-6">
               <h3 className="text-lg font-semibold text-text-primary">
-                {isAddingSubject ? 'Add Subject' : 'Edit Subject & Attendance'}
+                {isAddingSubject ? 'Add Subject' : 'Edit Subject'}
               </h3>
               <button
                 onClick={handleCloseSubjectModal}
@@ -809,43 +1033,6 @@ export const SettingsScreen: React.FC = () => {
                 </div>
               </div>
 
-              {/* Individual Subject Prior Attendance Adjustment */}
-              <div className="pt-2 border-t border-border space-y-3">
-                <div>
-                  <p className="text-sm font-medium text-text-primary">
-                    Subject Attendance Adjustment
-                  </p>
-                  <p className="text-xs text-text-muted mt-0.5">
-                    Add prior classes held before using the app. Daily marked periods will add on
-                    top of these counts.
-                  </p>
-                </div>
-
-                <div className="grid grid-cols-2 gap-3">
-                  <Input
-                    type="number"
-                    label="Attended Classes"
-                    value={subjectAttended}
-                    onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
-                      setSubjectAttended(e.target.value)
-                    }
-                    placeholder="0"
-                    fullWidth
-                    min="0"
-                  />
-                  <Input
-                    type="number"
-                    label="Total Classes"
-                    value={subjectTotal}
-                    onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
-                      setSubjectTotal(e.target.value)
-                    }
-                    placeholder="0"
-                    fullWidth
-                    min="0"
-                  />
-                </div>
-              </div>
             </div>
 
             <div className="flex gap-3 mt-6">

@@ -70,15 +70,16 @@ export interface DailyAttendance {
   holidayReason?: string; // Optional reason for holiday
 }
 
-/**
- * Manual attendance baseline for users who want to set their attendance
- * without marking each period individually for past dates.
- * WARNING: When active, subject-wise attendance will NOT be accurate.
- */
+export interface SubjectAttendanceBaseline {
+  totalClasses: number;
+  attendedClasses: number;
+}
+
 export interface AttendanceBaseline {
-  totalClasses: number;        // Total classes up to the cutoff date
-  attendedClasses: number;     // Classes attended up to the cutoff date
-  upToDate: string;            // YYYY-MM-DD format - records on/before this date are ignored
+  totalClasses: number;
+  attendedClasses: number;
+  upToDate: string;
+  subjects?: Record<string, SubjectAttendanceBaseline>;
 }
 
 export interface AttendanceStats {
