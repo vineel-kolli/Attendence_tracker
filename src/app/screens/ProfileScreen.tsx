@@ -75,72 +75,98 @@ export const ProfileScreen: React.FC = () => {
     navigate('/settings');
   };
 
-  const clearTimetableAndSubjects = () => {
-    storage.setTimetableV2({});
-    storage.setSubjectsV2([]);
-    const currentSettings = storage.getSettingsV2();
-    storage.setSettingsV2({
+
+// Local-only cleanup helpers.
+// These must NOT trigger additional Firestore writes.
+
+const resetDayConfigs = {
+  Mon: { day: 'Mon' as const, totalPeriods: 0 },
+  Tue: { day: 'Tue' as const, totalPeriods: 0 },
+  Wed: { day: 'Wed' as const, totalPeriods: 0 },
+  Thu: { day: 'Thu' as const, totalPeriods: 0 },
+  Fri: { day: 'Fri' as const, totalPeriods: 0 },
+  Sat: { day: 'Sat' as const, totalPeriods: 0 },
+  Sun: { day: 'Sun' as const, totalPeriods: 0 },
+};
+
+const clearTimetableAndSubjectsLocal = () => {
+  localStorage.removeItem('attendance_timetable');
+  localStorage.removeItem('attendance_timetable_v2');
+  localStorage.removeItem('attendance_subjects_v2');
+
+  const currentSettings = storage.getSettingsV2();
+
+  localStorage.setItem(
+    'attendance_settings_v2',
+    JSON.stringify({
       ...currentSettings,
-      days: {
-        Mon: { day: 'Mon', totalPeriods: 0 },
-        Tue: { day: 'Tue', totalPeriods: 0 },
-        Wed: { day: 'Wed', totalPeriods: 0 },
-        Thu: { day: 'Thu', totalPeriods: 0 },
-        Fri: { day: 'Fri', totalPeriods: 0 },
-        Sat: { day: 'Sat', totalPeriods: 0 },
-        Sun: { day: 'Sun', totalPeriods: 0 },
-      },
-    });
-  };
+      days: resetDayConfigs,
+    })
+  );
+};
 
-  const clearAttendanceRecords = () => {
-    // Clear attendance records from storage (adjust key if custom in storage.ts)
-    if (typeof (storage as any).clearAttendance === 'function') {
-      (storage as any).clearAttendance();
-    } else if (typeof (storage as any).setAttendance === 'function') {
-      (storage as any).setAttendance([]);
-    } else {
-      localStorage.removeItem('attendance_records');
-      localStorage.removeItem('attendly_attendance');
+const clearAttendanceLocal = () => {
+  localStorage.removeItem('attendance_records');
+  localStorage.removeItem('attendly_attendance');
+
+  const currentSettings = storage.getSettingsV2();
+  const { attendanceBaseline, ...settingsWithoutBaseline } = currentSettings;
+
+  localStorage.setItem(
+    'attendance_settings_v2',
+    JSON.stringify(settingsWithoutBaseline)
+  );
+};
+
+const clearAllAcademicDataLocal = () => {
+  const keys = [
+    'attendance_timetable',
+    'attendance_records',
+    'attendly_attendance',
+    'attendance_settings_v2',
+    'attendance_subjects_v2',
+    'attendance_timetable_v2',
+  ];
+
+  keys.forEach((key) => localStorage.removeItem(key));
+};
+
+const handleConfirmReset = async () => {
+  if (!confirmAction) return;
+
+  if (!user?.uid) {
+    toast.error('User authentication not available. Please log in again.');
+    return;
+  }
+
+  setIsResetting(true);
+
+  try {
+    const uid = user.uid;
+
+    if (confirmAction === 'timetable') {
+      await firestoreService.deleteTimetableData(uid);
+      clearTimetableAndSubjectsLocal();
+      toast.success('Timetable and subjects cleared successfully!');
+    } else if (confirmAction === 'attendance') {
+      await firestoreService.deleteAttendanceData(uid);
+      clearAttendanceLocal();
+      toast.success('Attendance records cleared successfully!');
+    } else if (confirmAction === 'all') {
+      await firestoreService.deleteAllData(uid);
+      clearAllAcademicDataLocal();
+      toast.success('All academic data deleted successfully!');
     }
+  } catch (error) {
+    console.error('[Profile] Failed to reset data:', error);
+    toast.error('Cloud deletion failed. Your local data was preserved.');
+  } finally {
+    setIsResetting(false);
+    setConfirmAction(null);
+  }
+};
 
-    // Clear manual baseline if present
-    const currentSettings = storage.getSettingsV2();
-    if (currentSettings.attendanceBaseline) {
-      storage.setSettingsV2({
-        ...currentSettings,
-        attendanceBaseline: undefined,
-      });
-    }
-  };
 
-  const handleConfirmReset = async () => {
-    if (!confirmAction) return;
-    setIsResetting(true);
-
-    try {
-      if (confirmAction === 'timetable') {
-        clearTimetableAndSubjects();
-        // Optional: if you have a Firestore clear helper, call it here:
-        // if (user?.uid) await firestoreService.clearTimetableData(user.uid);
-        toast.success('Timetable and subjects cleared!');
-      } else if (confirmAction === 'attendance') {
-        clearAttendanceRecords();
-        // Optional: if (user?.uid) await firestoreService.clearAttendanceData(user.uid);
-        toast.success('All attendance records have been reset!');
-      } else if (confirmAction === 'all') {
-        clearTimetableAndSubjects();
-        clearAttendanceRecords();
-        toast.success('All app data has been deleted!');
-      }
-    } catch (error) {
-      console.error('Failed to reset data:', error);
-      toast.error('Failed to reset data. Please try again.');
-    } finally {
-      setIsResetting(false);
-      setConfirmAction(null);
-    }
-  };
 
   const getModalCopy = () => {
     switch (confirmAction) {
