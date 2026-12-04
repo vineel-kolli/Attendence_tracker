@@ -18,10 +18,10 @@ android {
     }
     signingConfigs {
         release {
-            storeFile file("D:/android-keystores/attendly-release.jks")
-            storePassword ATTENDLY_KEYSTORE_PASSWORD
+            storeFile file("${System.getProperty('user.home')}/.android/keystores/attendly-release.jks")
+            storePassword findProperty("ATTENDLY_KEYSTORE_PASSWORD") ?: System.getenv("ATTENDLY_KEYSTORE_PASSWORD")
             keyAlias "attendly"
-            keyPassword ATTENDLY_KEY_PASSWORD
+            keyPassword findProperty("ATTENDLY_KEY_PASSWORD") ?: System.getenv("ATTENDLY_KEY_PASSWORD")
         }
     }
     buildTypes {
