@@ -6,14 +6,10 @@
 
 ### Smart Attendance Tracking for Students
 
-A modern, mobile-first attendance management application designed to help students
-track attendance, manage timetables, analyze subject-wise performance, and predict
-future attendance.
-
-<br />
+Track attendance, manage timetables, scan timetable images, and predict your future attendance — all in one place.
 
 [![Live Demo](https://img.shields.io/badge/Live%20Demo-Attendly-111827?style=for-the-badge)](https://attendence-tracker2.web.app)
-[![GitHub](https://img.shields.io/badge/GitHub-Repository-111827?style=for-the-badge&logo=github)](https://github.com/vineel2805/Attendence_tracker)
+[![Latest Release](https://img.shields.io/github/v/release/vineel-kolli/Attendence_tracker?style=for-the-badge)](https://github.com/vineel-kolli/Attendence_tracker/releases)
 [![React](https://img.shields.io/badge/React-18-61DAFB?style=for-the-badge&logo=react&logoColor=black)](https://react.dev/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?style=for-the-badge&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![Firebase](https://img.shields.io/badge/Firebase-Backend-FFCA28?style=for-the-badge&logo=firebase&logoColor=black)](https://firebase.google.com/)
@@ -25,137 +21,276 @@ future attendance.
 
 ## Overview
 
-**Attendly** is a student-focused attendance tracking application built around a
-simple goal:
+**Attendly** is a student-focused attendance tracking application designed to help students monitor academic attendance and make informed decisions.
+
+Instead of manually calculating percentages or maintaining attendance records in spreadsheets, Attendly provides a centralized place to:
+
+- Record and review attendance.
+- Monitor subject-wise attendance.
+- Manage weekly timetables.
+- Import timetable information from images using OCR.
+- Predict how future classes affect attendance.
+- Synchronize data across devices.
+
+Attendly is built as a mobile-first web application and packaged as an Android app using Capacitor.
 
 > **Know your attendance before it becomes a problem.**
-
-Instead of manually calculating percentages or maintaining attendance records
-in spreadsheets, Attendly provides a centralized place to record attendance,
-view academic statistics, manage timetables, and understand how future classes
-will affect attendance.
-
-The application is designed primarily for mobile use while remaining fully
-accessible through the web.
-
----
-
-## Why Attendly?
-
-Attendance requirements can make a small number of missed classes have a
-significant impact on a student's overall percentage.
-
-Attendly helps students:
-
-- Track attendance without manual calculations
-- Quickly identify subjects that need attention
-- Maintain a structured weekly timetable
-- Review attendance history
-- Plan future attendance
-- Predict how upcoming classes affect their percentage
-- Keep their data synchronized across devices
-
----
 
 ## Features
 
 ### 📊 Dashboard
 
-A centralized overview of attendance performance.
+Get an overview of your academic attendance.
 
-- Overall attendance percentage
-- Total classes
-- Present classes
-- Absent classes
-- Subject-wise attendance
-- Attendance status indicators
-- Manual attendance baseline support
-
----
+- Overall attendance percentage.
+- Total, attended, and missed classes.
+- Subject-wise attendance statistics.
+- Attendance status indicators.
+- Support for entering an existing attendance baseline.
 
 ### ✅ Attendance Tracking
 
 Record attendance period by period.
 
-- Mark classes as present or absent
-- Support theory and laboratory subjects
-- View daily attendance
-- Maintain attendance history
-- Edit previously recorded attendance
-- Holiday support
-
----
+- Mark classes as present or absent.
+- Support for theory and laboratory subjects.
+- Review daily attendance.
+- Edit previously recorded attendance.
+- Maintain attendance history.
+- Exclude holidays from attendance calculations.
 
 ### 📅 Calendar
 
-View attendance history through a monthly calendar.
+Review attendance through a monthly calendar.
 
-- Monthly attendance overview
-- Color-coded attendance information
-- Select individual dates
-- Review attendance records
-- Edit previous records
-- Mark holidays
-- Add custom holiday reasons
-
----
+- Monthly attendance overview.
+- Color-coded attendance information.
+- Select individual dates.
+- Review and edit attendance records.
+- Mark holidays with custom reasons.
 
 ### 📈 Attendance Prediction
 
 Understand how future attendance decisions affect your percentage.
 
-- Select future dates
-- Plan attendance for upcoming classes
-- Calculate predicted attendance
-- Compare current and projected attendance
-- Quickly mark future classes as:
-  - All Present
-  - All Absent
-  - Clear
+- Select future dates.
+- Plan attendance for upcoming classes.
+- Calculate projected attendance.
+- Compare current and predicted percentages.
+- Simulate attending or missing upcoming classes.
 
-This allows students to make informed decisions before their attendance
-drops below the required threshold.
+### 🗓️ Timetable Management
 
----
+Create and manage a weekly class schedule.
 
-### 🗓️ Timetable
+- Configure periods for individual weekdays.
+- Assign subjects to timetable periods.
+- Support different weekday schedules.
+- Configure theory and laboratory subjects.
+- Use timetable information for attendance calculations.
 
-Create and manage a weekly class timetable.
+### 🖼️ Timetable Image Scanning
 
-- Configure periods for each day
-- Assign subjects to periods
-- Support different schedules for different weekdays
-- Manage theory and laboratory subjects
-- Use timetable data for attendance calculations
+Import timetable information from an image instead of entering every period manually.
 
----
+- Select a timetable image for scanning.
+- Extract timetable text using OCR.
+- Reconstruct timetable information.
+- Review and edit extracted information before saving.
 
-### ⚙️ Settings
+OCR results should be reviewed before saving because image quality, handwriting, and timetable layouts can affect recognition accuracy.
 
-Customize attendance and academic configuration.
+### ☁️ Authentication and Cloud Sync
 
-- Configure period duration
-- Configure periods per weekday
-- Manage subjects
-- Define subject type
-- Edit timetable configuration
-- Configure attendance baseline
+Attendly uses Firebase services for user authentication and cloud data storage.
 
-### Attendance Baseline
+- User accounts and authentication.
+- User-specific Firestore data.
+- Synchronization across devices using the same account.
+- Local data handling and cloud synchronization.
+
+### ⚙️ Settings and Configuration
+
+Customize the application to match your academic schedule.
+
+- Configure period duration.
+- Configure periods per weekday.
+- Manage subjects.
+- Set subject types.
+- Configure attendance baseline.
+- Manage timetable settings.
+
+## Technology Stack
+
+| Area | Technology |
+|---|---|
+| Frontend | React 18, TypeScript |
+| Build tool | Vite |
+| Styling | Tailwind CSS |
+| Routing | React Router |
+| UI icons | Lucide React |
+| Backend services | Firebase |
+| Authentication | Firebase Authentication |
+| Database | Cloud Firestore |
+| OCR | PaddleOCR.js and Tesseract.js |
+| Android integration | Capacitor |
+| Hosting | Firebase Hosting |
+
+## Live Demo
+
+Try Attendly in your browser:
+
+**[Open Attendly Web App](https://attendence-tracker2.web.app)**
+
+## Android Application
+
+Attendly is also available as an Android APK.
+
+Visit the repository's [GitHub Releases](https://github.com/vineel-kolli/Attendence_tracker/releases) page to find available versions and download the APK attached to a release.
+
+### Installation
+
+1. Open the GitHub Releases page.
+2. Download the APK asset from the release.
+3. Open the downloaded APK on your Android device.
+4. Allow installation from the relevant source if Android requests it.
+5. Follow the installation prompts.
+
+**Minimum Android version:** Android 7.0 (API 24).
+
+### Updating an Existing Installation
+
+When installing a newer compatible APK:
+
+- Install it over the existing application.
+- Keep the same application package and signing identity.
+- Android will prompt you to confirm the update.
+- Existing application data is normally preserved.
+
+Updates are currently distributed through APK downloads; publishing a GitHub release does not automatically install updates on users' devices.
+
+## Getting Started
+
+### Prerequisites
+
+- Node.js (20 LTS recommended).
+- npm.
+- Git.
+- Android Studio and Android SDK (only for Android development).
+- Compatible Java JDK (for Android builds).
+
+### Clone the Repository
+
+```bash
+git clone https://github.com/vineel-kolli/Attendence_tracker.git
+cd Attendence_tracker
+```
+
+### Install Dependencies
+
+```bash
+npm install
+```
+
+### Configure Firebase
+
+Create a `.env` file in the project root and configure the Firebase web application settings.
+
+Refer to the [Firebase Setup Guide](docs/FIREBASE_SETUP.md) for the complete configuration instructions.
+
+### Start Development Server
+
+```bash
+npm run dev
+```
+
+Vite will provide a local development URL in the terminal.
+
+### Build for Production
+
+```bash
+npm run build
+```
+
+The production web build is generated in the `dist/` directory.
+
+## Android Development
+
+Attendly uses Capacitor to package the web application for Android.
+
+Build and synchronize the Android project:
+
+```bash
+npm run build
+npx cap sync android
+```
+
+Open the Android project:
+
+```bash
+npx cap open android
+```
+
+For detailed Android setup and APK build instructions, see [Android Setup](docs/ANDROID_SETUP.md).
+
+## Attendance Baseline
 
 Students who already have attendance records before using Attendly can enter their existing attendance information.
 
 For example:
 
 ```text
-Total classes:     120
-Classes attended:   95
+Total classes:      120
+Classes attended:    95
 ```
+
+This helps the application calculate attendance using previously accumulated academic records rather than starting from zero.
 
 ## Documentation
 
-For developers who want to set up, modify, build, or maintain Attendly:
+Detailed guides for developers:
 
-- [Development Guide](docs/DEVELOPMENT.md)
-- [Firebase Setup](docs/FIREBASE_SETUP.md)
-- [Android Setup](docs/ANDROID_SETUP.md)
+| Document | Description |
+|---|---|
+| [Development Guide](docs/DEVELOPMENT.md) | Project setup, structure, development, and build workflow |
+| [Firebase Setup](docs/FIREBASE_SETUP.md) | Firebase Authentication, Firestore, and configuration |
+| [Android Setup](docs/ANDROID_SETUP.md) | Capacitor setup, Android builds, and APK distribution |
+
+## Project Structure
+
+```text
+Attendence_tracker/
+├── android/                 # Native Android project
+├── docs/                    # Project documentation
+├── public/                  # Static assets
+├── src/
+│   ├── app/
+│   │   ├── components/       # Reusable UI components
+│   │   └── screens/          # Application screens
+│   ├── assets/               # Application assets
+│   ├── types/                # TypeScript types
+│   ├── utils/                # Attendance, OCR, Firebase utilities
+│   └── main.tsx              # Application entry point
+├── package.json
+├── capacitor.config.*
+└── vite.config.*
+```
+
+## Releases
+
+See [GitHub Releases](https://github.com/vineel-kolli/Attendence_tracker/releases) for published versions and APK downloads.
+
+## Contributing
+
+Contributions, bug reports, and suggestions are welcome.
+
+1. Fork the repository.
+2. Create a feature branch.
+3. Make your changes.
+4. Test your changes.
+5. Submit a pull request.
+
+## License
+
+This project is licensed under the MIT License. See the [LICENSE](LICENSE) file for details.
+

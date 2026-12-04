@@ -1,162 +1,239 @@
-
 # Attendly — Development Guide
 
-This document contains the essential information required to set up, develop, build, and maintain Attendly.
+This guide explains how to set up, develop, build, and maintain Attendly.
 
----
+## Technology Stack
 
-## Tech Stack
+| Area | Technology |
+|---|---|
+| Frontend | React 18, TypeScript |
+| Build Tool | Vite |
+| Styling | Tailwind CSS |
+| Routing | React Router DOM |
+| Icons | Lucide React |
+| Notifications | Sonner |
+| Backend Services | Firebase |
+| Authentication | Firebase Authentication |
+| Database | Cloud Firestore |
+| OCR | PaddleOCR.js, Tesseract.js |
+| Android | Capacitor |
+| Hosting | Firebase Hosting |
 
-- **Framework:** React 18 with TypeScript
-- **Styling:** Tailwind CSS with custom theme variables
-- **Routing:** React Router DOM
-- **Icons:** Lucide React
-- **Notifications:** Sonner (toast notifications)
-- **Build Tool:** Vite
-- **Backend:** Firebase (Authentication + Firestore)
-- **Hosting:** Firebase Hosting
-- **Mobile:** Capacitor (Android)
-- **Storage:** LocalStorage cache + Cloud sync
+## 1. Prerequisites
 
-## Getting Started
+Install the following tools:
 
-### Prerequisites
+- **Node.js:** 20 LTS recommended.
+- **npm:** Included with Node.js.
+- **Git:** For source control.
+- **Android Studio:** Required for Android development.
+- **Android SDK and compatible JDK:** Required for Android builds.
 
-- Node.js 18+ 
-- npm or yarn
-- Android Studio (for Android development)
-- Java/JDK compatible with the Android Gradle configuration
-
-### Installation
+Verify your installation:
 
 ```bash
-# Clone the repository
-git clone https://github.com/vineel2805/Attendence_tracker.git
-cd Attendence_tracker
-
-# Install dependencies
-npm install
-
-# Start development server
-npm run dev
+node --version
+npm --version
+git --version
 ```
 
-### Environment Setup
+For Android-specific requirements, see [Android Setup](ANDROID_SETUP.md).
 
-Create a `.env` file in the root directory:
+## 2. Clone the Repository
+
+```bash
+git clone https://github.com/vineel-kolli/Attendence_tracker.git
+cd Attendence_tracker
+```
+
+## 3. Install Dependencies
+
+```bash
+npm install
+```
+
+This installs the dependencies defined in `package.json`.
+
+## 4. Configure Firebase
+
+Attendly uses Firebase Authentication and Cloud Firestore.
+
+Create a `.env` file in the project root:
 
 ```env
 VITE_FIREBASE_API_KEY=your_api_key
 VITE_FIREBASE_AUTH_DOMAIN=your_project.firebaseapp.com
 VITE_FIREBASE_PROJECT_ID=your_project_id
-VITE_FIREBASE_STORAGE_BUCKET=your_project.appspot.com
+VITE_FIREBASE_STORAGE_BUCKET=your_storage_bucket
 VITE_FIREBASE_MESSAGING_SENDER_ID=your_sender_id
 VITE_FIREBASE_APP_ID=your_app_id
 ```
 
-See [FIREBASE_SETUP.md](FIREBASE_SETUP.md) for detailed Firebase configuration instructions.
+Replace the placeholder values with the configuration from your Firebase project.
 
-### Build for Production
+See [Firebase Setup](FIREBASE_SETUP.md) for:
+- Firebase project configuration.
+- Authentication setup.
+- Firestore database setup.
+- Security rules and indexes.
+- Android Firebase configuration.
+
+**Important:** Vite exposes variables prefixed with `VITE_` in the client application. Do not put private server credentials or secrets in these variables. Protect user data through properly configured Firebase Security Rules.
+
+## 5. Run the Development Server
+
+```bash
+npm run dev
+```
+
+Vite starts the local development server and displays its URL in the terminal.
+
+Open that URL in your browser to use the application.
+
+## 6. Build the Application
+
+Create a production build:
 
 ```bash
 npm run build
 ```
 
-### Deploy to Firebase Hosting
+The generated production files are placed in:
+
+```text
+dist/
+```
+
+Preview the production build locally:
+
+```bash
+npm run preview
+```
+
+## 7. Android Development
+
+Attendly uses Capacitor to package the web application as an Android application.
+
+After making frontend changes, build and synchronize the Android project:
+
+```bash
+npm run build
+npx cap sync android
+```
+
+Open the Android project in Android Studio:
+
+```bash
+npx cap open android
+```
+
+You can then build and run the application using Android Studio.
+
+For APK generation, signing, installation, and release instructions, see [Android Setup](ANDROID_SETUP.md).
+
+## 8. Deploy to Firebase Hosting
+
+Install the Firebase CLI if it is not already installed:
 
 ```bash
 npm install -g firebase-tools
+```
+
+Authenticate with Firebase:
+
+```bash
 firebase login
+```
+
+Build the application:
+
+```bash
+npm run build
+```
+
+Deploy the hosting build:
+
+```bash
 firebase deploy --only hosting
 ```
 
-## Project Structure
+Make sure the Firebase project and Hosting configuration are correctly selected before deploying.
 
-```
-src/
-├── app/
-│   ├── components/     # Reusable UI components
-│   │   ├── AppBar.tsx
-│   │   ├── BottomNav.tsx
-│   │   ├── Button.tsx
-│   │   ├── Input.tsx
-│   │   ├── PeriodCard.tsx
-│   │   ├── StatCard.tsx
-│   │   └── ui/         # shadcn/ui components
-│   ├── screens/        # Page components
-│   │   ├── AttendanceScreen.tsx
-│   │   ├── CalendarScreen.tsx
-│   │   ├── DashboardScreen.tsx
-│   │   ├── LoginScreen.tsx
-│   │   ├── PredictScreen.tsx
-│   │   ├── ProfileScreen.tsx
-│   │   ├── SettingsScreen.tsx
-│   │   ├── SignupScreen.tsx
-│   │   └── TimetableScreen.tsx
-│   └── App.tsx         # Main app with routing
-├── styles/
-│   ├── fonts.css
-│   ├── index.css
-│   ├── tailwind.css
-│   └── theme.css       # Theme variables
-├── types/
-│   └── index.ts        # TypeScript type definitions
-├── utils/
-│   ├── attendance.ts   # Attendance calculation utilities
-│   ├── storage.ts      # LocalStorage wrapper with cloud sync
-│   ├── firebase.ts     # Firebase configuration
-│   ├── authService.ts  # Authentication service
-│   └── firestoreService.ts  # Firestore database operations
-└── main.tsx            # App entry point
+## 9. Project Structure
+
+The following is a high-level overview of the source code:
+
+```text
+Attendence_tracker/
+├── android/              # Capacitor Android project
+├── docs/                 # Project documentation
+├── public/               # Static public assets
+├── src/
+│   ├── app/
+│   │   ├── components/   # Reusable UI components
+│   │   └── screens/      # Application screens
+│   ├── assets/           # Images and other assets
+│   ├── dev/              # Development-related code
+│   ├── styles/           # Application styles
+│   ├── types/            # TypeScript definitions
+│   ├── utils/            # Application utilities and services
+│   └── main.tsx          # Application entry point
+├── package.json
+├── capacitor.config.*
+└── vite.config.*
 ```
 
-## Theme
+## 10. Key Application Areas
 
-The app supports both dark and light themes with a professional academic look:
+### Attendance Management
+- Record present and absent classes.
+- Maintain subject-wise attendance.
+- Review attendance history.
+- Manage holidays and attendance baselines.
 
-- **Dark Mode:** Deep navy background with neutral accents
-- **Light Mode:** Clean white background with subtle borders
-- **Colors:** Success (green), Warning (yellow), Danger (red), Accent (blue)
+### Timetable Management
+- Configure weekly schedules.
+- Assign subjects to periods.
+- Support different weekday schedules.
 
-## Key Features Implementation
+### Timetable Image Scanning
+- Extract timetable information from images using OCR.
+- Reconstruct timetable data from recognized text.
+- Review and edit extracted information before saving.
 
-### Holiday Support
-- Mark any day as a holiday with a custom reason
-- Holidays are excluded from attendance calculations
-- Visual indicators on calendar (purple dots)
+OCR accuracy depends on image quality, layout, and text clarity. Extracted information should be reviewed before saving.
 
 ### Attendance Prediction
-- Select future dates to plan attendance
-- Mark individual periods as present/absent
-- Real-time percentage calculation
-- Status indicators: Safe (≥75%), Warning (65-74%), Risk (<65%)
+- Select future dates.
+- Simulate attendance decisions.
+- Calculate projected attendance percentages.
 
-### Inline Editing
-- Period configuration uses +/- steppers
-- Changes are tracked and saved on demand
-- Bottom sheet modals for subject editing
+### Authentication and Cloud Sync
+- Authenticate users through Firebase Authentication.
+- Store user-specific information in Cloud Firestore.
+- Synchronize data across devices using the same account.
 
-## Authentication
+## 11. Useful npm Scripts
 
-The app supports multiple authentication methods:
-- **Email/Password** - Traditional signup with email verification
-- **Google Sign-In** - One-click authentication
-- **Password Reset** - Email-based password recovery
+| Command | Purpose |
+|---|---|
+| `npm run dev` | Start the Vite development server |
+| `npm run build` | Create a production build |
+| `npm run preview` | Preview the production build |
+| `npm run cap:sync` | Synchronize web assets and plugins with native projects |
+| `npm run cap:open:android` | Open the Android project in Android Studio |
+| `npm run android:build` | Build web assets, sync Android, and open Android Studio |
 
-## Cloud Sync
+## 12. Contributing
 
-All data is automatically synced to Firebase Firestore:
-- Settings and preferences
-- Subjects and timetable
-- Attendance records
-- Profile information
+Contributions, bug reports, and suggestions are welcome.
 
-Data syncs across all devices logged into the same account.
+1. Fork the repository.
+2. Create a feature branch.
+3. Make your changes.
+4. Test the application.
+5. Submit a pull request.
 
 ## License
 
-MIT License - See LICENSE file for details
-
-
-
-
+Attendly is distributed under the MIT License. See the [LICENSE](../LICENSE) file for details.

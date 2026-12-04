@@ -1,275 +1,245 @@
-# 🔥 Firebase Setup Guide -Attendly a Student Attendance Calculator app 
+# Firebase Setup Guide
 
-Complete guide to set up Firebase Authentication and Firestore for your app.
+This guide explains how to configure Firebase Authentication, Cloud Firestore, and Firebase Hosting for Attendly.
 
----
+## Table of Contents
 
-## 📋 Table of Contents
-
-1. [Create Firebase Project](#1-create-firebase-project)
-2. [Enable Authentication](#2-enable-authentication)
-3. [Set Up Firestore Database](#3-set-up-firestore-database)
-4. [Get Firebase Config](#4-get-firebase-config)
-5. [Configure Environment Variables](#5-configure-environment-variables)
-6. [Firestore Security Rules](#6-firestore-security-rules)
-7. [Firestore Indexes](#7-firestore-indexes)
-8. [Deploy to Firebase Hosting](#8-deploy-to-firebase-hosting)
-9. [Data Structure](#9-data-structure)
-10. [Troubleshooting](#10-troubleshooting)
-
----
-
-## 1. Create Firebase Project
-
-### Step 1.1: Go to Firebase Console
-1. Open https://console.firebase.google.com/
-2. Sign in with your Google account
-
-### Step 1.2: Create New Project
-1. Click **"Create a project"** (or **"Add project"**)
-2. Enter project name: `student-attendance-calculator` (or your preferred name)
-3. Click **Continue**
-
-### Step 1.3: Google Analytics (Optional)
-1. You can disable Google Analytics for this project (not required)
-2. Click **Continue** → **Create project**
-3. Wait for project creation (30-60 seconds)
-4. Click **Continue** when done
+1. [Firebase Project](#1-create-a-firebase-project)
+2. [Authentication](#2-enable-authentication)
+3. [Cloud Firestore](#3-create-cloud-firestore)
+4. [Web App Configuration](#4-register-the-web-app)
+5. [Environment Variables](#5-configure-environment-variables)
+6. [Android Firebase Configuration](#6-configure-the-android-app)
+7. [Firestore Security Rules](#7-configure-firestore-security-rules)
+8. [Firestore Indexes](#8-firestore-indexes)
+9. [Firebase Hosting](#9-deploy-to-firebase-hosting)
+10. [Data Structure](#10-firestore-data-structure)
+11. [Troubleshooting](#11-troubleshooting)
 
 ---
+
+## 1. Create a Firebase Project
+
+1. Open the [Firebase Console](https://console.firebase.google.com/).
+2. Sign in with your Google account.
+3. Select **Create a project** or **Add project**.
+4. Enter a project name.
+5. Complete the project creation steps.
+
+Google Analytics is optional for this application.
+
+> If you are configuring the existing Attendly deployment, use the existing Firebase project instead of creating another one. The repository's `.firebaserc` currently selects `attendence-tracker2` as its default project.
 
 ## 2. Enable Authentication
 
-### Step 2.1: Navigate to Authentication
-1. In Firebase Console, click **Build** in the left sidebar
-2. Click **Authentication**
-3. Click **Get started**
+Attendly supports email/password authentication and Google sign-in.
 
-### Step 2.2: Enable Email/Password Provider
-1. Click the **Sign-in method** tab
-2. Click **Email/Password**
-3. Toggle **Enable** to ON
-4. Leave "Email link (passwordless sign-in)" disabled
-5. Click **Save**
+1. Open **Firebase Console → Authentication**.
+2. Select **Get started**, if prompted.
+3. Open the **Sign-in method** section.
+4. Enable **Email/Password**.
+5. Enable **Google** sign-in.
+6. For Google sign-in, select a project support email.
+7. Save the changes.
 
-### Step 2.3: Enable Google Sign-In Provider
-1. Still in the **Sign-in method** tab
-2. Click **Google**
-3. Toggle **Enable** to ON
-4. Enter a **Project support email** (your email)
-5. Click **Save**
+The application sends an email verification message after email/password registration.
 
-### Step 2.4: (Optional) Configure Password Policy
-1. Go to **Settings** tab in Authentication
-2. Under **Password policy**, you can set:
-   - Minimum password length (default: 6)
-   - Require uppercase, lowercase, numbers, symbols
+## 3. Create Cloud Firestore
 
----
+1. Open **Firebase Console → Firestore Database**.
+2. Select **Create database**.
+3. Choose a production-oriented setup.
+4. Select a database location.
+5. Complete database creation.
 
-## 3. Set Up Firestore Database
+For users primarily in India, `asia-south1` (Mumbai) may be a suitable location.
 
-### Step 3.1: Create Database
-1. In Firebase Console, click **Build** in the left sidebar
-2. Click **Firestore Database**
-3. Click **Create database**
+**Important:** Choose the location carefully. A Firestore database location cannot simply be changed after creation.
 
-### Step 3.2: Choose Security Rules
-1. Select **Start in test mode** (we'll add proper rules later)
-   - ⚠️ Test mode allows anyone to read/write for 30 days
-2. Click **Next**
+Do not leave the database accessible through open test-mode rules. Configure the restrictive rules in Section 7 before using the application with real user data.
 
-### Step 3.3: Select Location
-1. Choose a Cloud Firestore location closest to your users:
-   - **asia-south1** (Mumbai) - for India
-   - **us-central** (Iowa) - for USA
-   - **europe-west** (Belgium) - for Europe
-2. ⚠️ **This cannot be changed later!**
-3. Click **Enable**
+## 4. Register the Web App
 
-### Step 3.4: Wait for Provisioning
-1. Wait for Firestore to be provisioned (1-2 minutes)
-2. You'll see the Firestore console when ready
+1. Open **Firebase Console → Project settings**.
+2. Find the **Your apps** section.
+3. Select the Web (`</>`) icon.
+4. Enter an app nickname, such as `Attendly Web`.
+5. Register the app.
+6. Copy the Firebase configuration values.
 
----
+The configuration contains values such as:
 
-## 4. Get Firebase Config
+- API key
+- Auth domain
+- Project ID
+- Storage bucket
+- Messaging sender ID
+- App ID
 
-### Step 4.1: Register Web App
-1. In Firebase Console, click the **gear icon** (⚙️) next to "Project Overview"
-2. Click **Project settings**
-3. Scroll down to **"Your apps"** section
-4. Click the **</>** (Web) icon to add a web app
-
-### Step 4.2: App Registration
-1. Enter app nickname: `Student Attendance Web`
-2. ☑️ Check **"Also set up Firebase Hosting"** (optional, for deployment)
-3. Click **Register app**
-
-### Step 4.3: Copy Config Values
-You'll see a code snippet like this:
-
-```javascript
-const firebaseConfig = {
-  apiKey: "AIzaSyC...",
-  authDomain: "your-project.firebaseapp.com",
-  projectId: "your-project-id",
-  storageBucket: "your-project.appspot.com",
-  messagingSenderId: "123456789",
-  appId: "1:123456789:web:abc123"
-};
-```
-
-**Copy these values** - you'll need them in the next step.
-
----
+You will use these values in the environment file.
 
 ## 5. Configure Environment Variables
 
-### Step 5.1: Create .env File
-1. In your project root, create a file named `.env`
-2. Add your Firebase config values:
+### Create `.env`
+
+Create a `.env` file in the project root:
 
 ```env
-VITE_FIREBASE_API_KEY=AIzaSyC...your_api_key
-VITE_FIREBASE_AUTH_DOMAIN=your-project-id.firebaseapp.com
-VITE_FIREBASE_PROJECT_ID=your-project-id
-VITE_FIREBASE_STORAGE_BUCKET=your-project-id.appspot.com
-VITE_FIREBASE_MESSAGING_SENDER_ID=123456789
-VITE_FIREBASE_APP_ID=1:123456789:web:abc123
+VITE_FIREBASE_API_KEY=your_api_key
+VITE_FIREBASE_AUTH_DOMAIN=your_project_id.firebaseapp.com
+VITE_FIREBASE_PROJECT_ID=your_project_id
+VITE_FIREBASE_STORAGE_BUCKET=your_project_id.firebasestorage.app
+VITE_FIREBASE_MESSAGING_SENDER_ID=your_sender_id
+VITE_FIREBASE_APP_ID=your_app_id
 ```
 
-### Step 5.2: Add to .gitignore
-Make sure `.env` is in your `.gitignore` file:
+Replace the placeholder values with the configuration from your Firebase Web App.
 
-```
-# Environment variables
+The application explicitly checks for these required variables:
+
+- `VITE_FIREBASE_API_KEY`
+- `VITE_FIREBASE_AUTH_DOMAIN`
+- `VITE_FIREBASE_PROJECT_ID`
+- `VITE_FIREBASE_APP_ID`
+
+The remaining configuration values should also be populated from your Firebase project.
+
+### Protect local environment files
+
+Ensure the following entries are present in `.gitignore`:
+
+```gitignore
 .env
 .env.local
 .env.*.local
 ```
 
-### Step 5.3: Restart Dev Server
-After creating `.env`, restart your development server:
+Restart the Vite development server after changing environment variables:
 
 ```bash
 npm run dev
 ```
 
----
-## 5. Android Firebase Configuration
+**Security note:** Vite exposes variables prefixed with `VITE_` in the client-side application. Firebase web configuration values, including the API key, are not server-side secrets. Never put private service-account keys, private credentials, or other server secrets in these variables. Protect user data with Firebase Authentication and Firestore Security Rules.
 
-If you are building the Attendly Android application, you must register the Android app separately in Firebase and add the generated `google-services.json` file to the Android project.
+## 6. Configure the Android App
 
-### Step 5.1: Register the Android App
+Attendly uses Capacitor and the `@capacitor-firebase/authentication` plugin for native Google sign-in.
 
-1. Open **Firebase Console → Project Settings**.
-2. In **Your apps**, click **Add app**.
-3. Select the **Android** icon.
-4. Enter the Android package name used by Attendly.
+The Android application ID is:
 
-You can find the package name in the Android project configuration:
+```text
+com.student.attendance.calculator
+```
+
+### 6.1 Register the Android app
+
+1. Open **Firebase Console → Project settings**.
+2. Under **Your apps**, select **Add app**.
+3. Choose **Android**.
+4. Enter this Android package name:
+
+   `com.student.attendance.calculator`
+
+5. Complete registration.
+
+The package name must match the Android application's `applicationId` in:
 
 ```text
 android/app/build.gradle
 ```
 
-Look for:
+### 6.2 Register signing certificate fingerprints
 
-```gradle
-namespace "your.package.name"
+Google sign-in on Android requires the appropriate signing certificate fingerprints to be registered with the Firebase Android app.
+
+From the project root, run:
+
+```bash
+cd android
+./gradlew signingReport
 ```
 
-Use the same package name when registering the Android app in Firebase.
+Find the SHA-1 and SHA-256 fingerprints for the debug and release signing configurations.
 
-### Step 5.2: Download `google-services.json`
+In Firebase Console:
 
-After registering the Android app:
+1. Open **Project settings**.
+2. Select the registered Android app.
+3. Add the relevant SHA certificate fingerprints.
+4. Save the changes.
 
-1. Download `google-services.json` from Firebase Console.
-2. Place the file in:
+Register fingerprints for every signing configuration you intend to use, including the release certificate.
+
+### 6.3 Download `google-services.json`
+
+1. Open the registered Android app in Firebase Console.
+2. Download `google-services.json`.
+3. Place it at:
 
 ```text
 android/app/google-services.json
 ```
 
-The project should look like:
+Do not rename the file or place it in `src/`.
 
-```text
-Attendence_tracker/
-├── android/
-│   └── app/
-│       ├── google-services.json
-│       ├── build.gradle
-│       └── src/
-├── src/
-├── docs/
-└── package.json
-```
+The Android Gradle configuration applies the Google Services plugin when this file is present. The file supplies Android Firebase configuration to the native build and is relevant to the native authentication setup.
 
-### Step 5.3: Important
+It is Firebase configuration, not a server-side secret. Do not confuse it with a service-account private key.
 
-`google-services.json` is required for the Android Firebase configuration.
+### 6.4 Synchronize the Android project
 
-Do **not** place it inside `src/` or the project root.
-
-Do **not** rename the file.
-
-The expected location is:
-
-```text
-android/app/google-services.json
-```
-
-### Step 5.4: Sync the Android Project
-
-After adding the file, synchronize the Capacitor Android project:
+From the project root:
 
 ```bash
 npm run build
 npx cap sync android
-```
-
-Then open the project in Android Studio:
-
-```bash
 npx cap open android
 ```
 
-Firebase services used by the Android application will now use the Android app configuration registered in Firebase.
+### 6.5 How Google sign-in works
 
-### Security Note
+Attendly uses different Google sign-in flows depending on the platform:
 
-`google-services.json` contains Firebase project and application configuration. It is **not equivalent to a server-side secret key**. Firebase security must be enforced through Authentication, Firestore Security Rules, and other appropriate Firebase protections.
+- **Web:** Uses Firebase Authentication's `signInWithPopup`.
+- **Android:** Uses `FirebaseAuthentication.signInWithGoogle()` to obtain a native Google ID token. The application converts that token into a Firebase credential using `GoogleAuthProvider.credential()` and signs in with `signInWithCredential()`.
 
-If your project policy requires keeping configuration files out of the repository, add the file to `.gitignore` and provide it separately during Android setup.
+After authentication, the application reads or creates the user's Firestore profile.
 
+If Google sign-in fails on Android, check the package name, SHA fingerprints, Google provider configuration, and `google-services.json`.
 
-## 6. Firestore Security Rules
+## 7. Configure Firestore Security Rules
 
-### Step 6.1: Navigate to Rules
-1. In Firebase Console → Firestore Database
-2. Click the **Rules** tab
+Attendly stores each user's profile and application data under that user's Firebase Authentication UID.
 
-### Step 6.2: Set Security Rules
-Replace the default rules with these:
+### 7.1 Open the Rules editor
+
+1. Open **Firebase Console → Firestore Database**.
+2. Select the **Rules** tab.
+
+### 7.2 Configure the rules
+
+Use the following rules for the current application data paths:
 
 ```javascript
 rules_version = '2';
+
 service cloud.firestore {
   match /databases/{database}/documents {
-    
-    // Users can only access their own document
+
+    // A user can access only their own profile document.
     match /users/{userId} {
-      allow read, write: if request.auth != null && request.auth.uid == userId;
-      
-      // Users can access their own data subcollection
-      match /data/{document=**} {
-        allow read, write: if request.auth != null && request.auth.uid == userId;
+      allow read, write: if request.auth != null
+                         && request.auth.uid == userId;
+
+      // A user can access only their own application data.
+      match /data/{documentId} {
+        allow read, write: if request.auth != null
+                           && request.auth.uid == userId;
       }
     }
-    
-    // Deny all other access
+
+    // Deny access to all other documents.
     match /{document=**} {
       allow read, write: if false;
     }
@@ -277,242 +247,212 @@ service cloud.firestore {
 }
 ```
 
-### Step 6.3: Publish Rules
-1. Click **Publish** to apply the rules
-2. Wait for confirmation
+### 7.3 Publish and verify
 
-### What These Rules Do:
-- ✅ Users can only read/write their own data
-- ✅ Must be authenticated to access any data
-- ✅ Each user's data is isolated from others
-- ❌ Unauthenticated users cannot access anything
-- ❌ Users cannot access other users' data
+1. Review the rules.
+2. Select **Publish**.
+3. Test the application with an authenticated account.
+4. Confirm that one account cannot read or modify another account's data.
 
----
+These rules enforce ownership based on the document path and authenticated UID. They do not provide field-level validation of profile or application data; add validation rules if the application later needs stricter restrictions on which fields users can modify.
 
-## 7. Firestore Indexes
+Never use unrestricted rules such as:
 
-For this app, **no custom indexes are required**! The app uses simple document reads/writes that don't need composite indexes.
+```javascript
+allow read, write: if true;
+```
 
-### If You Get Index Errors:
-1. Firebase will show an error message with a link
-2. Click the link to auto-create the required index
-3. Wait 2-5 minutes for index to build
+## 8. Firestore Indexes
 
-### Manual Index Creation (if needed):
-1. Go to Firestore → **Indexes** tab
-2. Click **Add Index**
-3. Configure based on the error message
+The current implementation reads and writes individual documents using document references.
 
----
+No custom composite indexes are currently required by the application's existing Firestore operations.
 
-## 8. Deploy to Firebase Hosting
+If a future query requires a composite index, Firestore will return an error with a link to create the required index.
 
-### Step 8.1: Install Firebase CLI
+You can also manage indexes from **Firestore Database → Indexes**.
+
+## 9. Deploy to Firebase Hosting
+
+The repository already contains a `firebase.json` configuration that:
+
+- Uses `dist` as the public directory.
+- Ignores configuration files and dependencies.
+- Rewrites application routes to `/index.html` for single-page application routing.
+
+### 9.1 Install Firebase CLI
+
 ```bash
 npm install -g firebase-tools
 ```
 
-### Step 8.2: Login to Firebase
+### 9.2 Sign in
+
 ```bash
 firebase login
 ```
 
-### Step 8.3: Initialize Firebase in Project
+### 9.3 Verify the selected Firebase project
+
 ```bash
-firebase init
+firebase projects:list
+firebase use
 ```
 
-Select these options:
-1. **Which Firebase features?** → Select with Space:
-   - ☑️ Hosting: Configure files for Firebase Hosting
-2. **Use an existing project** → Select your project
-3. **Public directory** → Type: `dist`
-4. **Single-page app?** → Yes
-5. **Set up automatic builds with GitHub?** → No (or Yes if you want CI/CD)
-6. **Overwrite dist/index.html?** → No
+The repository's current default project is `attendence-tracker2`.
 
-### Step 8.4: Build and Deploy
+Before deploying, make sure you are targeting the intended Firebase project. If necessary, select another project explicitly:
+
 ```bash
-# Build the app
+firebase use YOUR_PROJECT_ID
+```
+
+### 9.4 Build and deploy
+
+```bash
 npm run build
-
-# Deploy to Firebase
-firebase deploy
+firebase deploy --only hosting
 ```
 
-### Step 8.5: Access Your App
-After deployment, you'll get a URL like:
+The generated production files are deployed from `dist/`.
+
+After deployment, Firebase displays the Hosting URL, typically:
+
+```text
+https://YOUR_PROJECT_ID.web.app
 ```
-https://your-project-id.web.app
-```
 
----
+## 10. Firestore Data Structure
 
-## 9. Data Structure
+The current application stores data using the following document paths:
 
-### Firestore Collections Structure:
-
-```
+```text
 users/
-├── {userId}/                          # User document
-│   ├── uid: string                    # User ID
-│   ├── email: string                  # User email
-│   ├── fullName: string               # User's full name
-│   ├── rollNumber: string             # Student roll number
-│   ├── profileComplete: boolean       # Profile completion status
-│   ├── emailVerified: boolean         # Email verification status
-│   ├── createdAt: string              # Account creation timestamp
-│   ├── updatedAt: string              # Last update timestamp
-│   │
-│   └── data/                          # Subcollection for user data
-│       │
-│       ├── settings/                  # Settings document
-│       │   ├── periodDurationMinutes: number
-│       │   ├── days: {
-│       │   │   Mon: { day: "Mon", totalPeriods: number },
-│       │   │   Tue: { day: "Tue", totalPeriods: number },
-│       │   │   ...
-│       │   }
-│       │   └── updatedAt: string
-│       │
-│       ├── subjects/                  # Subjects document
-│       │   ├── list: [
-│       │   │   { id: string, name: string, type: "theory"|"lab" },
-│       │   │   ...
-│       │   ]
-│       │   └── updatedAt: string
-│       │
-│       ├── timetable/                 # Timetable document
-│       │   ├── schedule: {
-│       │   │   Mon: [{ id, day, subjectId, startPeriod, duration }],
-│       │   │   Tue: [...],
-│       │   │   ...
-│       │   }
-│       │   └── updatedAt: string
-│       │
-│       └── attendance/                # Attendance document
-│           ├── records: [
-│           │   {
-│           │     date: "YYYY-MM-DD",
-│           │     periods: { periodId: "present"|"absent" },
-│           │     isHoliday: boolean,
-│           │     holidayReason: string
-│           │   },
-│           │   ...
-│           ]
-│           └── updatedAt: string
+└── {userId}/
+    ├── User profile document
+    │
+    └── data/
+        ├── settings
+        ├── subjects
+        ├── timetable
+        └── attendance
 ```
 
-### Why This Structure?
-- **User isolation**: Each user has their own document and subcollection
-- **Efficient reads**: All user data is in one place
-- **Security**: Easy to write rules that protect user data
-- **Scalability**: Works well for thousands of users
+The profile document is stored at:
+
+```text
+users/{userId}
+```
+
+Application data documents are stored at:
+
+```text
+users/{userId}/data/settings
+users/{userId}/data/subjects
+users/{userId}/data/timetable
+users/{userId}/data/attendance
+```
+
+The profile document contains user account information such as UID, email, verification status, and profile completion status.
+
+The application data documents store the corresponding settings, subjects, timetable, and attendance information.
+
+Each user's data is separated using their Firebase Authentication UID.
+
+## 11. Troubleshooting
+
+### Firebase configuration errors
+
+**Possible causes:**
+- Missing or incorrect environment variables.
+- Incorrect Firebase project configuration.
+- Development server not restarted after changing `.env`.
+
+**Check:**
+1. Verify the `.env` file is in the project root.
+2. Compare its values with Firebase Project Settings.
+3. Restart the development server.
+4. Check the browser console for the actual error.
+
+### Missing or insufficient permissions
+
+**Possible causes:**
+- The user is not authenticated.
+- Firestore rules do not match the requested document path.
+- The rules have not been published.
+- The application is connected to a different Firebase project.
+
+**Check:**
+1. Confirm the user is signed in.
+2. Verify the requested document path.
+3. Check the Firestore Rules tab.
+4. Confirm the active Firebase project.
+
+### Google sign-in not working on Android
+
+**Check:**
+1. Confirm Google sign-in is enabled in Firebase Authentication.
+2. Confirm the Android package name is `com.student.attendance.calculator`.
+3. Verify the relevant SHA-1 and SHA-256 fingerprints.
+4. Confirm `google-services.json` is in `android/app/`.
+5. Rebuild and synchronize the Android project.
+
+### Data not syncing
+
+**Check:**
+1. Confirm both devices use the same account.
+2. Check the browser or Android logs for Firestore errors.
+3. Verify network connectivity.
+4. Confirm Firestore is enabled.
+5. Verify the published security rules.
+
+### Firebase initialization errors
+
+Check that Firebase is initialized only once in:
+
+```text
+src/utils/firebase.ts
+```
+
+The application initializes Firebase and exports the Authentication and Firestore instances for other services to use.
 
 ---
 
-## 10. Troubleshooting
+## Security Best Practices
 
-### Error: "Firebase: Error (auth/configuration-not-found)"
-**Cause:** Invalid Firebase config or project not set up correctly.
-**Solution:**
-1. Verify `.env` file exists and has correct values
-2. Check Firebase Console → Project Settings for correct config
-3. Restart dev server after updating `.env`
+1. Never commit private service-account keys or private credentials.
+2. Keep local environment files out of version control.
+3. Remember that `VITE_` variables are exposed to the client.
+4. Enforce user data access through Firestore Security Rules.
+5. Register the correct Android signing certificate fingerprints.
+6. Verify the Firebase project before deploying.
+7. Monitor Firebase usage and billing.
+8. Consider Firebase App Check as an additional protection after configuring and testing it.
 
-### Error: "Missing or insufficient permissions"
-**Cause:** Firestore security rules blocking access.
-**Solution:**
-1. Check you're logged in (authenticated)
-2. Verify security rules allow access for authenticated users
-3. Make sure rules are published
+## Useful Firebase Console Links
 
-### Error: "Firebase App named '[DEFAULT]' already exists"
-**Cause:** Firebase initialized multiple times.
-**Solution:**
-1. Check `firebase.ts` only initializes once
-2. This is handled by default in our setup
+Replace `YOUR_PROJECT_ID` with your Firebase project ID:
 
-### Error: "Network request failed"
-**Cause:** No internet connection or Firebase blocked.
-**Solution:**
-1. Check internet connection
-2. Try disabling VPN/firewall temporarily
-3. Check if Firebase services are blocked in your network
+- [Authentication users](https://console.firebase.google.com/project/YOUR_PROJECT_ID/authentication/users)
+- [Firestore data](https://console.firebase.google.com/project/YOUR_PROJECT_ID/firestore)
+- [Firebase Hosting](https://console.firebase.google.com/project/YOUR_PROJECT_ID/hosting)
+- [Firebase usage and billing](https://console.firebase.google.com/project/YOUR_PROJECT_ID/usage)
 
-### Data Not Syncing
-**Symptoms:** Changes not appearing on other devices.
-**Solution:**
-1. Make sure you're logged into the same account
-2. Check browser console for errors
-3. Verify Firestore is enabled in Firebase Console
-4. Check network connectivity
+For current pricing and quotas, consult the [Firebase pricing page](https://firebase.google.com/pricing). Limits and plan details can change, so this guide intentionally does not hardcode free-tier quotas.
 
-### Login Not Working
-**Symptoms:** Can't log in or sign up.
-**Solution:**
-1. Verify Email/Password auth is enabled in Firebase Console
-2. Check console for specific error messages
-3. Password must be at least 6 characters
-4. Email must be valid format
+## Setup Checklist
 
----
-
-## 🔒 Security Best Practices
-
-1. **Never commit `.env` files** - Keep them in `.gitignore`
-2. **Use environment variables** - Don't hardcode config values
-3. **Review security rules** - Keep them strict and specific
-4. **Monitor usage** - Check Firebase Console for unusual activity
-5. **Enable App Check** (optional) - Protects against abuse
-
----
-
-## 📊 Firebase Console Quick Links
-
-After setup, bookmark these pages:
-
-- **Authentication Users:** `https://console.firebase.google.com/project/YOUR_PROJECT_ID/authentication/users`
-- **Firestore Data:** `https://console.firebase.google.com/project/YOUR_PROJECT_ID/firestore`
-- **Hosting:** `https://console.firebase.google.com/project/YOUR_PROJECT_ID/hosting`
-- **Usage/Billing:** `https://console.firebase.google.com/project/YOUR_PROJECT_ID/usage`
-
----
-
-## 💰 Firebase Free Tier Limits
-
-Firebase Spark plan (free) includes:
-
-| Service | Free Limit |
-|---------|------------|
-| **Authentication** | Unlimited users |
-| **Firestore Reads** | 50,000/day |
-| **Firestore Writes** | 20,000/day |
-| **Firestore Deletes** | 20,000/day |
-| **Firestore Storage** | 1 GB |
-| **Hosting Storage** | 10 GB |
-| **Hosting Transfer** | 360 MB/day |
-
-For a student attendance app, this is more than enough for personal use!
-
----
-
-## ✅ Setup Checklist
-
-Before deploying, verify:
-
-- [ ] Firebase project created
-- [ ] Email/Password authentication enabled
-- [ ] Firestore database created
-- [ ] Web app registered in Firebase
-- [ ] `.env` file created with correct config
-- [ ] `.env` added to `.gitignore`
-- [ ] Security rules published
-- [ ] App builds without errors (`npm run build`)
-- [ ] Login/Signup works
-- [ ] Data syncs across browser refreshes
-
----
-
-**Your Firebase backend is ready! 🚀**
+- [ ] Firebase project created or existing project selected.
+- [ ] Email/Password authentication enabled.
+- [ ] Google authentication enabled.
+- [ ] Cloud Firestore database created.
+- [ ] Firestore security rules published.
+- [ ] Web app registered.
+- [ ] `.env` configured locally.
+- [ ] `.env` excluded from Git.
+- [ ] Android app registered with the correct package name.
+- [ ] Android signing fingerprints registered.
+- [ ] `google-services.json` placed in `android/app/`.
+- [ ] Production build completes successfully.
+- [ ] Login and Google sign-in tested on the relevant platforms.
+- [ ] User data sync tested across sessions.
